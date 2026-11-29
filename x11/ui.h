@@ -69,6 +69,10 @@ typedef KeySym UIkeymap[UI_KEYS_MAX][2];
 // Should move all this into ui_cmn.h
 class UIsettings {
 public:
+#ifdef XEVIL_SDL_AUDIO
+  enum SOUNDTRACKTYPE { NONE = 0, CD = 1, WAV = 2, MIDI = 3 };
+  SOUNDTRACKTYPE musictype;
+#endif
   int humansNum;
   int enemiesNum;
   Boolean enemiesRefill;
@@ -167,6 +171,9 @@ class Ui: public IDifficultyCallback,
   void set_track_volume(int) {}
   void set_sound_volume(int) {}
   void set_sound_onoff(Boolean){}
+#ifdef XEVIL_SDL_AUDIO
+  void set_musictype(UIsettings::SOUNDTRACKTYPE t);
+#endif
   void set_world_rooms(const Rooms &){}
   void set_role_type(RoleType r)
   {assert(0);}
@@ -344,8 +351,14 @@ class Ui: public IDifficultyCallback,
   int argc;
   Xvars xvars;
   UIxdata xdata;
-  char **displayNames;  /* Array of [UI_VIEWPORTS_MAX]. 
+  char **displayNames;  /* Array of [UI_VIEWPORTS_MAX].
                            Warning: Exposing the rep. */
+
+#ifdef XEVIL_GAMEPAD
+  // Opaque XevilGamepadManager* (SDL header only in ui.cpp).
+  void *gamepadMgr;
+  void poll_gamepad();
+#endif
 
   char *fontName;
   PtrList viewports; // List of (Viewport*).

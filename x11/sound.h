@@ -1,30 +1,29 @@
-/* 
- * XEvil(TM) Copyright (C) 1994,2000 Steve Hardt and Michael Judge
- * http://www.xevil.com
- * satan@xevil.com
+/* XEvil sound.h -- X11 version with optional SDL2 backend.
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or (at
- * your option) any later version.
- *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program, the file "gpl.txt"; if not, write to the Free
- * Software Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
- * 02111-1307, USA, or visit http://www.gnu.org.
+ * Legacy X11 build: dummy no-op SoundManager (original behavior).
+ * Modern build (-DXEVIL_SDL_AUDIO=1): aliases SdlSoundManager
+ * (sdl/xevil_sdl_sound.h) as SoundManager, providing SFX/music via
+ * SDL2_mixer from assets/sounds/*.wav and assets/music/*.mid.
+ * Game.cpp enables its sound blocks with
+ *   #if WIN32 || defined(XEVIL_SDL_AUDIO)
  */
-
-// "sound.h"
-// Dummy classes, only implemented on Windows. 
-// A place holder if we ever implement sound on X.
 
 #ifndef SOUND_H
 #define SOUND_H
+
+#ifdef XEVIL_SDL_AUDIO
+
+#include "utils.h"
+#include "sound_cmn.h"
+#include "../sdl/xevil_sdl_sound.h"
+// SdlSoundManager is now named SoundManager in the SDL header, matching
+// the forward declaration in cmn/locator.h. No typedef needed.
+// SoundEvent and MAX_CHANNELS come from the SDL header.
+#ifndef MAX_CHANNELS
+#define MAX_CHANNELS 10
+#endif
+
+#else
 
 #include "utils.h"
 #include "sound_cmn.h"
@@ -38,9 +37,9 @@ class SoundManager {
 public:
   SoundManager(Boolean,Locator *) {}
   ~SoundManager() {}
-  
+
   Boolean isSoundOn(){return False;}
-  void turnOnoff(Boolean){} 
+  void turnOnoff(Boolean){}
   void setTrackVolume(int) {}
   void setEffectsVolume(int) {}
   int getTrackVolume(){return 0;}
@@ -48,7 +47,7 @@ public:
 
   //  Boolean init(HWND hwndOwner);
   Boolean removeSound(unsigned int){return False;}
-  Boolean playSound(unsigned int,int,int,Boolean,Boolean = False) 
+  Boolean playSound(unsigned int,int,int,Boolean,Boolean = False)
   {return False;}
   Boolean stopSound(unsigned int) {return False;}
   Boolean destroyAllSound() {return False;}
@@ -63,9 +62,6 @@ public:
   short getNumKeyPositions(){return 0;}
 };
 
+#endif // XEVIL_SDL_AUDIO
+
 #endif
-
-
-
-
-

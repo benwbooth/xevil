@@ -825,8 +825,11 @@ Game::Game(int *arg_c,char **arg_v)
 
   quitGame = False;
   currentSoundName = 0;
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   musictype=UIsettings::MIDI;
+#endif
+#ifdef XEVIL_SDL_AUDIO
+  mididirectory = "";
 #endif
 
   startImmediately = False;
@@ -969,7 +972,14 @@ Game::Game(int *arg_c,char **arg_v)
 
 #if WIN32
     ui->set_role_type(role->get_type());
+#endif
+#if WIN32
     ui->set_musictype(musictype);
+#endif
+#ifdef XEVIL_SDL_AUDIO
+    ui->set_musictype((UIsettings::SOUNDTRACKTYPE)musictype);
+#endif
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
     ui->set_sound_onoff(soundManager.isSoundOn());
     ui->set_track_volume(soundManager.getTrackVolume());
     ui->set_sound_volume(soundManager.getEffectsVolume());
@@ -1063,7 +1073,7 @@ Game::Game(int *arg_c,char **arg_v)
 
   levelTitleStored = NULL;
 
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   start_soundtrack();
 #endif
 }
@@ -1081,7 +1091,7 @@ Game::~Game() {
   delete role;
   delete daemon;
 
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   soundManager.stopCD();
   soundManager.stopMIDI();
 #endif
@@ -1434,7 +1444,7 @@ void Game::ui_settings_check(RestartEnd &restartEnd) {
       // main quits the game before next clock
       quit();
     }
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
     if (mask & UItrackvol) {
 	    soundManager.setTrackVolume(settings.trackvol);
     }
@@ -1987,7 +1997,7 @@ void Game::new_level() {
                    lStr,lTitleStr,
                    (IPhysicalManagerP)this,role->get_humans_num());
 
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   start_soundtrack();
 #endif
 
@@ -2513,6 +2523,8 @@ void Game::parse_args(int *argc,char **argv) {
       n++;
       UiPlayer::set_generate_xpm(argv[n]);
     }
+#endif
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
     else if (!strcmp("-cd",argv[n])) {
       musictype = UIsettings::CD;
     }
@@ -2658,7 +2670,7 @@ void Game::parse_args(int *argc,char **argv) {
       world.set_map_print(True);
     }
 // Should this be commented
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
     else if (! strcmp("-midi_location",argv[n]) && (n + 1 < *argc)) {
       mididirectory = argv[n+1];
       n++;
@@ -3207,7 +3219,7 @@ void Game::world_changed() {
   if (ui) {
     ui->set_redraw_arena();
   }
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   start_soundtrack();
 #endif
 }
@@ -3796,7 +3808,7 @@ Game::getWindowList(CTypedPtrList<CPtrList,CWnd *>&p_windowlist) {
 void
 Game::play_sounds()
 {
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   SoundEvent t_req;
   int t_pan=0;
   int t_vol;
@@ -3836,19 +3848,19 @@ Game::play_sounds()
 }
 
 
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
 void
 Game::start_soundtrack() {
   switch (musictype) {
-    case UIsettings::NONE : 
+    case UIsettings::NONE :
     break;
 
     case UIsettings::WAV : {
 // WAV files disabled.
 #if 0
       soundManager.stopSound(currentSoundName);
-      currentSoundName = style->get_soundtrack();      
-      soundManager.playSound(currentSoundName,0,0,True,True);      
+      currentSoundName = style->get_soundtrack();
+      soundManager.playSound(currentSoundName,0,0,True,True);
 #endif
     }
     break;
@@ -3864,12 +3876,16 @@ Game::start_soundtrack() {
 
     case UIsettings::MIDI : {
       soundManager.stopMIDI();
+#if WIN32
       if (!mididirectory.GetLength()) {
-        currentSoundName = style->get_midisoundtrack();      
-        soundManager.playMidi(currentSoundName,TRUE,1);
+#else
+      if (!mididirectory || !mididirectory[0]) {
+#endif
+        currentSoundName = style->get_midisoundtrack();
+        soundManager.playMidi(currentSoundName,True,1);
       }
       else {
-        soundManager.requestRandomMIDItrack(mididirectory,TRUE,1);
+        soundManager.requestRandomMIDItrack(mididirectory,True,1);
       }
     }
     break;
@@ -3883,13 +3899,13 @@ Game::start_soundtrack() {
 
 void Game::stop_soundtrack() {
   switch (musictype) {
-    case UIsettings::CD :   
+    case UIsettings::CD :
       soundManager.stopCD();
       break;
-    case UIsettings::WAV :  
+    case UIsettings::WAV :
       soundManager.stopSound(currentSoundName);
       break;
-    case UIsettings::MIDI : 
+    case UIsettings::MIDI :
       soundManager.stopMIDI();
       break;
   }

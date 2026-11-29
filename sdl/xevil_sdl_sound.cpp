@@ -1,9 +1,11 @@
-// SDL2_mixer implementation of SdlSoundManager.
+// SDL2_mixer implementation of SoundManager.
 // Keeps game loop safe: every failure path returns False silently.
 
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <map>
+#include <string>
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mixer.h>
@@ -74,7 +76,7 @@ static const SoundName randomPool[] = {
   (SoundName)34, (SoundName)35, (SoundName)36, (SoundName)37,
 };
 
-SdlSoundManager::SdlSoundManager(Boolean onoff, Locator *,
+SoundManager::SoundManager(Boolean onoff, Locator *,
                                 const char *assetsDir)
     : m_soundon(onoff), m_effectsvol(100), m_trackvol(100),
       m_locator(0), m_assetsDir(assetsDir ? assetsDir : "assets"),
@@ -94,9 +96,9 @@ SdlSoundManager::SdlSoundManager(Boolean onoff, Locator *,
     m_keypositions[i].set_zero();
 }
 
-SdlSoundManager::~SdlSoundManager() { destroyAllSound(); }
+SoundManager::~SoundManager() { destroyAllSound(); }
 
-Boolean SdlSoundManager::ensureAudio() {
+Boolean SoundManager::ensureAudio() {
   if (m_audioTried)
     return m_audioOk;
   m_audioTried = True;
@@ -115,7 +117,7 @@ Boolean SdlSoundManager::ensureAudio() {
   return m_audioOk = True;
 }
 
-void SdlSoundManager::applyVolumes() {
+void SoundManager::applyVolumes() {
   if (!m_audioOk)
     return;
   int sfx = (m_effectsvol * MIX_MAX_VOLUME) / 100;
@@ -124,7 +126,7 @@ void SdlSoundManager::applyVolumes() {
   Mix_VolumeMusic(mus);
 }
 
-const char *SdlSoundManager::fileForSfx(SoundName name) {
+const char *SoundManager::fileForSfx(SoundName name) {
   int n = (int)name;
   if (n == SoundNames::SOUND_RANDOM) {
     n = (int)randomPool[rand() % (sizeof(randomPool) / sizeof(randomPool[0]))];
@@ -136,7 +138,7 @@ const char *SdlSoundManager::fileForSfx(SoundName name) {
   return 0;
 }
 
-const char *SdlSoundManager::fileForMusic(SoundName name) {
+const char *SoundManager::fileForMusic(SoundName name) {
   int n = (int)name;
   if (n == SoundNames::SOUND_RANDOM) {
     return musicFiles[(int)randomPool[rand() %
@@ -153,7 +155,10 @@ static void buildPath(char *out, size_t outN, const char *assetsDir,
   snprintf(out, outN, "%s/%s/%s", assetsDir, sub, file);
 }
 
-Boolean SdlSoundManager::playSound(SoundName id, int, int, Boolean loop,
+// One Mix_Chunk per file, freed in destroyAllSound.
+static std::map<std::string, Mix_Chunk *> s_chunkCache;
+
+Boolean SoundManager::playSound(SoundName id, int, int, Boolean loop,
                                    Boolean) {
   if (!m_soundon)
     return False;
@@ -164,40 +169,42 @@ Boolean SdlSoundManager::playSound(SoundName id, int, int, Boolean loop,
     return False;
   char path[1024];
   buildPath(path, sizeof(path), m_assetsDir, "sounds", f);
-  Mix_Chunk *c = Mix_LoadWAV(path);
-  if (!c) {
-    cerr << "xevil: cannot load sfx " << path << ": " << Mix_GetError()
-         << endl;
-    return False;
+  // Chunk cache: one Mix_Chunk per file, freed in destroyAllSound.
+  // Avoids unbounded growth during rapid fire (foundation fix).
+  Mix_Chunk *c = 0;
+  std::map<std::string, Mix_Chunk *>::iterator it = s_chunkCache.find(path);
+  if (it != s_chunkCache.end()) {
+    c = it->second;
+  } else {
+    c = Mix_LoadWAV(path);
+    if (!c) {
+      cerr << "xevil: cannot load sfx " << path << ": " << Mix_GetError()
+           << endl;
+      return False;
+    }
+    s_chunkCache[path] = c;
   }
   int ch = Mix_PlayChannel(-1, c, loop ? -1 : 0);
   if (ch < 0) {
-    Mix_FreeChunk(c);
     return False;
-  }
-  // Free after play: SDL_mixer copies internally per channel? No — must keep
-  // alive. Small leak per shot is acceptable for foundation; Qt port will
-  // add a chunk cache. Free on next destroyAllSound is best-effort.
-  // (Store pointer in a static list to avoid unbounded growth.)
-  static Mix_Chunk *cache[64];
-  static int cacheN = 0;
-  if (cacheN < 64) {
-    // keep first 64 distinct chunks cached, free duplicates immediately
-    // after queueing is unsafe, so just leak one-shot duplicates for now.
-    (void)cache;
   }
   (void)ch;
   return True;
 }
 
-Boolean SdlSoundManager::stopSound(unsigned int) {
+Boolean SoundManager::stopSound(unsigned int) {
   if (!m_audioOk)
     return False;
   Mix_HaltChannel(-1);
   return True;
 }
 
-Boolean SdlSoundManager::destroyAllSound() {
+Boolean SoundManager::destroyAllSound() {
+  for (std::map<std::string, Mix_Chunk *>::iterator it = s_chunkCache.begin();
+       it != s_chunkCache.end(); ++it) {
+    Mix_FreeChunk(it->second);
+  }
+  s_chunkCache.clear();
   if (m_audioOk) {
     Mix_HaltChannel(-1);
     Mix_HaltMusic();
@@ -208,7 +215,7 @@ Boolean SdlSoundManager::destroyAllSound() {
   return True;
 }
 
-void SdlSoundManager::playMidi(SoundName name, Boolean loop, int) {
+void SoundManager::playMidi(SoundName name, Boolean loop, int) {
   if (!m_soundon)
     return;
   const char *f = fileForMusic(name);
@@ -228,27 +235,27 @@ void SdlSoundManager::playMidi(SoundName name, Boolean loop, int) {
   applyVolumes();
 }
 
-void SdlSoundManager::requestRandomMIDItrack(const char *, Boolean loop,
+void SoundManager::requestRandomMIDItrack(const char *, Boolean loop,
                                              int delay) {
   SoundName pick =
       randomPool[rand() % (sizeof(randomPool) / sizeof(randomPool[0]))];
   playMidi(pick, loop, delay);
 }
 
-void SdlSoundManager::stopMIDI() {
+void SoundManager::stopMIDI() {
   if (m_audioOk)
     Mix_HaltMusic();
 }
-void SdlSoundManager::pauseMIDI() {
+void SoundManager::pauseMIDI() {
   if (m_audioOk)
     Mix_PauseMusic();
 }
-void SdlSoundManager::resumeMIDI() {
+void SoundManager::resumeMIDI() {
   if (m_audioOk)
     Mix_ResumeMusic();
 }
 
-Boolean SdlSoundManager::submitRequest(SoundRequest req) {
+Boolean SoundManager::submitRequest(SoundRequest req) {
   for (int i = 0; i < MAX_CHANNELS; i++) {
     if (!m_events[i].m_init) {
       m_events[i].m_init = True;
@@ -261,7 +268,7 @@ Boolean SdlSoundManager::submitRequest(SoundRequest req) {
   return False;
 }
 
-SoundEvent SdlSoundManager::getEvent(int idx) {
+SoundEvent SoundManager::getEvent(int idx) {
   SoundEvent e;
   if (idx >= 0 && idx < MAX_CHANNELS && m_events[idx].m_init) {
     e = m_events[idx];
@@ -270,23 +277,23 @@ SoundEvent SdlSoundManager::getEvent(int idx) {
   return e;
 }
 
-void SdlSoundManager::clearRegisteredSounds() {
+void SoundManager::clearRegisteredSounds() {
   for (int i = 0; i < MAX_CHANNELS; i++)
     m_events[i].m_init = False;
 }
 
-void SdlSoundManager::setKeyPosition(short idx, Pos p) {
+void SoundManager::setKeyPosition(short idx, Pos p) {
   if (idx >= 0 && idx < MAX_KEYPOS)
     m_keypositions[idx] = p;
 }
-Pos SdlSoundManager::getKeyPosition(short idx) {
+Pos SoundManager::getKeyPosition(short idx) {
   if (idx >= 0 && idx < MAX_KEYPOS)
     return m_keypositions[idx];
   Pos z;
   z.set_zero();
   return z;
 }
-void SdlSoundManager::setNumKeyPositions(short n) {
+void SoundManager::setNumKeyPositions(short n) {
   if (n >= 0 && n <= MAX_KEYPOS)
     m_numkeypositions = n;
 }

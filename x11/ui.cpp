@@ -60,6 +60,10 @@ extern "C" {
 #include "panel.h"
 #include "viewport.h"
 
+#ifdef XEVIL_GAMEPAD
+#include "../sdl/xevil_gamepad.h"
+#endif
+
 using namespace std;
 
 
@@ -264,11 +268,24 @@ Ui::Ui(int *agc, char **agv, WorldP w, LocatorP l,char **d_names,
 
   // Add viewport number zero.
   add_viewport();
+
+#ifdef XEVIL_GAMEPAD
+  gamepadMgr = NULL;
+  {
+    XevilGamepadManager *mgr = new XevilGamepadManager();
+    mgr->open();
+    gamepadMgr = (void *)mgr;
+  }
+#endif
 }
 
 
 
 Ui::~Ui() {
+#ifdef XEVIL_GAMEPAD
+  delete (XevilGamepadManager *)gamepadMgr;
+  gamepadMgr = NULL;
+#endif
   for (int n = 0; n < viewports.length(); n++) {
     delete (Viewport*)viewports.get(n);
   }
@@ -567,6 +584,47 @@ void Ui::set_cooperative(Boolean val) {
   settings.cooperative = val;
   vPort->set_cooperative(val);
 }
+
+
+#ifdef XEVIL_SDL_AUDIO
+void Ui::set_musictype(UIsettings::SOUNDTRACKTYPE t) {
+  settings.musictype = t;
+}
+#endif
+
+#ifdef XEVIL_GAMEPAD
+void Ui::poll_gamepad() {
+  if (!gamepadMgr || viewports.length() == 0) {
+    return;
+  }
+  XevilGamepadManager *mgr = (XevilGamepadManager *)gamepadMgr;
+  if (mgr->controllersFound() == 0) {
+    return;
+  }
+  // Pad 0 -> viewport 0, pad 1 -> viewport 1 (if present).
+  Viewport *vp0 = (Viewport *)viewports.get(0);
+  Viewport *vp1 =
+      (viewports.length() > 1) ? (Viewport *)viewports.get(1) : NULL;
+
+  XevilGamepadManager::KeySink sink0 = [vp0, this](int key, Boolean down) {
+    vp0->receive_key(key, down);
+    if (down) {
+      otherInput = True;
+    }
+  };
+  if (vp1) {
+    XevilGamepadManager::KeySink sink1 = [vp1, this](int key, Boolean down) {
+      vp1->receive_key(key, down);
+      if (down) {
+        otherInput = True;
+      }
+    };
+    mgr->poll(sink0, sink1);
+  } else {
+    mgr->poll(sink0);
+  }
+}
+#endif
 
 
 
@@ -893,6 +951,9 @@ void Ui::pre_clock() {
 
 
 void Ui::post_clock() {
+#ifdef XEVIL_GAMEPAD
+  poll_gamepad();
+#endif
   // Clock all the Viewports.
   // This initiates drawing.
   for (int n = 0; n < viewports.length(); n++) {

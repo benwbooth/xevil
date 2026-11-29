@@ -379,13 +379,13 @@ private:
   static Boolean universal_team(LocatorP,PhysicalP,PhysicalP,void *);
   /* EFFECTS: Put all objects on the same team, used for demo. */
   
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
   void start_soundtrack();
   /* EFFECTS: Starts soundtrack, sets up soundManager.  Will stop
      current soundtrack first, before starting new one. */
 
   void stop_soundtrack();
-  /* EFFECTS: Stop current soundtrack. */  
+  /* EFFECTS: Stop current soundtrack. */
 #endif
 
   // public for GameObjects, probably we should give GameObjects a pointer to
@@ -450,7 +450,13 @@ private:
   int enemiesNumNext; // What appears on the Ui.
 #if WIN32
   UIsettings::SOUNDTRACKTYPE musictype; //play tracks from cd? or MIDI or wav
-  CString mididirectory; 
+  CString mididirectory;
+#endif
+#ifdef XEVIL_SDL_AUDIO
+  // Mirrors win32 UIsettings::SOUNDTRACKTYPE values (NONE=0,CD=1,WAV=2,MIDI=3).
+  // SDL port only implements MIDI + SFX; CD/WAV are accepted as NONE.
+  int musictype;
+  const char *mididirectory;
 #endif
   Boolean cooperative,cooperativeNext;
   int sharedLives; // Value shared by all Humans if playing cooperatively.

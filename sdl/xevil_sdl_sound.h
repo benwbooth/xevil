@@ -25,11 +25,11 @@ struct SoundEvent {
 
 class Locator;
 
-class SdlSoundManager {
+class SoundManager {
 public:
-  SdlSoundManager(Boolean onoff, Locator *locator,
+  SoundManager(Boolean onoff, Locator *locator,
                   const char *assetsDir = 0);
-  ~SdlSoundManager();
+  ~SoundManager();
 
   Boolean isSoundOn() { return m_soundon; }
   void turnOnoff(Boolean b) { m_soundon = b; }
@@ -99,5 +99,8 @@ private:
   Pos m_keypositions[MAX_KEYPOS];
   short m_numkeypositions;
 };
+
+// Alias kept for docs/README references.
+typedef SoundManager SdlSoundManager;
 
 #endif
