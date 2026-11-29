@@ -80,6 +80,12 @@ SdlSoundManager::SdlSoundManager(Boolean onoff, Locator *,
       m_locator(0), m_assetsDir(assetsDir ? assetsDir : "assets"),
       m_audioOk(False), m_audioTried(False), m_numLooping(0),
       m_numkeypositions(1) {
+  // Nix/NixOS: allow XEVIL_ASSETS env to point at installed assets.
+  if ((!assetsDir || !*assetsDir || !strcmp(assetsDir, "assets"))) {
+    const char *env = getenv("XEVIL_ASSETS");
+    if (env && *env)
+      m_assetsDir = env;
+  }
   for (int i = 0; i < MAX_CHANNELS; i++) {
     m_events[i].m_init = False;
     m_looping[i].m_init = False;
