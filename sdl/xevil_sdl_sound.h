@@ -2,9 +2,11 @@
 // API-compatible with win32/sound.h subset used by cmn/game.cpp, plus
 // the dummy x11/sound.h methods, so game.cpp can enable it with
 //   #if WIN32 || defined(XEVIL_SDL_AUDIO)
-// Sounds: assets/sounds/*.wav ; Music: assets/music/*.mid (see SOUNDMAP.md).
-// Requires SDL2 + SDL2_mixer. All missing-file / init failures degrade to
-// no-op returning False, never crashing the game loop.
+// SFX: assets/sounds/*.wav via SDL2_mixer.
+// Music: assets/music/*.mid rendered through an OPL3 emulator
+// (libADLMIDI, DosBox core) when XEVIL_OPL3 is set, else SDL_mixer.
+// All missing-file / init failures degrade to no-op, never crashing
+// the game loop.
 #ifndef XEVIL_SDL_SOUND_H
 #define XEVIL_SDL_SOUND_H
 
@@ -51,7 +53,8 @@ public:
   Boolean stopSound(unsigned int id);
   Boolean destroyAllSound();
 
-  // MIDI / soundtrack (SDL_mixer music channel).
+  // MIDI / soundtrack (OPL3 via libADLMIDI when XEVIL_OPL3,
+  // else SDL_mixer music channel).
   void playMidi(SoundName name, Boolean loop, int delay);
   void requestMIDItrack(unsigned int id, Boolean loop, int delay) {
     playMidi((SoundName)id, loop, delay);
@@ -82,6 +85,15 @@ private:
   const char *fileForMusic(SoundName name);
   Boolean ensureAudio();
   void applyVolumes();
+#ifdef XEVIL_OPL3
+  // OPL3 music state. m_adl is ADL_MIDIPlayer* (void* keeps SDL/ADL
+  // headers out of this header); m_musicDev is SDL_AudioDeviceID.
+  Boolean ensureOplMusic();
+  static void oplAudioCallback(void *userdata, unsigned char *stream, int len);
+  void *m_adl;
+  unsigned int m_musicDev;
+  Boolean m_musicPlaying;
+#endif
 
   Boolean m_soundon;
   int m_effectsvol;

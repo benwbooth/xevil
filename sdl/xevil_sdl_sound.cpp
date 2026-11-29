@@ -10,6 +10,13 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mixer.h>
 
+#ifdef XEVIL_OPL3
+#include <adlmidi.h>
+
+// OPL3 music: sample rate must match the SDL audio device.
+#define XEVIL_OPL_RATE 44100
+#endif
+
 #include "xevil_sdl_sound.h"
 
 using namespace std;
@@ -81,7 +88,12 @@ SoundManager::SoundManager(Boolean onoff, Locator *,
     : m_soundon(onoff), m_effectsvol(100), m_trackvol(100),
       m_locator(0), m_assetsDir(assetsDir ? assetsDir : "assets"),
       m_audioOk(False), m_audioTried(False), m_numLooping(0),
-      m_numkeypositions(1) {
+      m_numkeypositions(1)
+#ifdef XEVIL_OPL3
+      ,
+      m_adl(0), m_musicDev(0), m_musicPlaying(False)
+#endif
+{
   // Nix/NixOS: allow XEVIL_ASSETS env to point at installed assets.
   if ((!assetsDir || !*assetsDir || !strcmp(assetsDir, "assets"))) {
     const char *env = getenv("XEVIL_ASSETS");
@@ -200,6 +212,18 @@ Boolean SoundManager::stopSound(unsigned int) {
 }
 
 Boolean SoundManager::destroyAllSound() {
+#ifdef XEVIL_OPL3
+  if (m_musicDev) {
+    SDL_PauseAudioDevice(m_musicDev, 1);
+    SDL_CloseAudioDevice(m_musicDev);
+    m_musicDev = 0;
+  }
+  if (m_adl) {
+    adl_close((ADL_MIDIPlayer *)m_adl);
+    m_adl = 0;
+  }
+  m_musicPlaying = False;
+#endif
   for (std::map<std::string, Mix_Chunk *>::iterator it = s_chunkCache.begin();
        it != s_chunkCache.end(); ++it) {
     Mix_FreeChunk(it->second);
@@ -221,6 +245,26 @@ void SoundManager::playMidi(SoundName name, Boolean loop, int) {
   const char *f = fileForMusic(name);
   if (!f)
     return;
+#ifdef XEVIL_OPL3
+  // OPL3 path: render the MIDI through the emulated YMF262.
+  if (!ensureOplMusic())
+    return;
+  char path[1024];
+  buildPath(path, sizeof(path), m_assetsDir, "music", f);
+  SDL_LockAudioDevice(m_musicDev);
+  ADL_MIDIPlayer *player = (ADL_MIDIPlayer *)m_adl;
+  if (adl_openFile(player, path) != 0) {
+    cerr << "xevil: cannot load music " << path << ": "
+         << adl_errorInfo(player) << endl;
+    m_musicPlaying = False;
+    SDL_UnlockAudioDevice(m_musicDev);
+    return;
+  }
+  adl_setLoopEnabled(player, loop ? 1 : 0);
+  m_musicPlaying = True;
+  SDL_UnlockAudioDevice(m_musicDev);
+  SDL_PauseAudioDevice(m_musicDev, 0);
+#else
   if (!ensureAudio())
     return;
   char path[1024];
@@ -233,6 +277,7 @@ void SoundManager::playMidi(SoundName name, Boolean loop, int) {
   }
   Mix_PlayMusic(m, loop ? -1 : 1);
   applyVolumes();
+#endif
 }
 
 void SoundManager::requestRandomMIDItrack(const char *, Boolean loop,
@@ -243,17 +288,107 @@ void SoundManager::requestRandomMIDItrack(const char *, Boolean loop,
 }
 
 void SoundManager::stopMIDI() {
+#ifdef XEVIL_OPL3
+  if (m_musicDev) {
+    SDL_LockAudioDevice(m_musicDev);
+    m_musicPlaying = False;
+    SDL_UnlockAudioDevice(m_musicDev);
+    SDL_PauseAudioDevice(m_musicDev, 1);
+  }
+#else
   if (m_audioOk)
     Mix_HaltMusic();
+#endif
 }
 void SoundManager::pauseMIDI() {
+#ifdef XEVIL_OPL3
+  if (m_musicDev)
+    SDL_PauseAudioDevice(m_musicDev, 1);
+#else
   if (m_audioOk)
     Mix_PauseMusic();
+#endif
 }
 void SoundManager::resumeMIDI() {
+#ifdef XEVIL_OPL3
+  if (m_musicDev && m_musicPlaying)
+    SDL_PauseAudioDevice(m_musicDev, 0);
+#else
   if (m_audioOk)
     Mix_ResumeMusic();
+#endif
 }
+
+#ifdef XEVIL_OPL3
+Boolean SoundManager::ensureOplMusic() {
+  if (m_adl && m_musicDev)
+    return True;
+  if (!ensureAudio())
+    return False;
+  // Open the music device first so ADL can match its rate.
+  SDL_AudioSpec want, have;
+  SDL_zero(want);
+  want.freq = XEVIL_OPL_RATE;
+  want.format = AUDIO_S16SYS;
+  want.channels = 2;
+  want.samples = 2048;
+  want.callback = SoundManager::oplAudioCallback;
+  want.userdata = this;
+  SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+  if (!dev) {
+    cerr << "xevil: cannot open music device: " << SDL_GetError() << endl;
+    return False;
+  }
+  if (have.format != AUDIO_S16SYS || have.channels != 2) {
+    cerr << "xevil: unsupported music device format" << endl;
+    SDL_CloseAudioDevice(dev);
+    return False;
+  }
+  ADL_MIDIPlayer *player = adl_init(have.freq);
+  if (!player) {
+    cerr << "xevil: cannot init OPL3 synth" << endl;
+    SDL_CloseAudioDevice(dev);
+    return False;
+  }
+  // Fast, low-CPU core; Nuked is available via adl_switchEmulator
+  // for cycle accuracy. Bank 0 is the default GM set.
+  adl_setNumChips(player, 2);
+  adl_switchEmulator(player, ADLMIDI_EMU_DOSBOX);
+  adl_setBank(player, 0);
+  m_adl = player;
+  m_musicDev = dev;
+  SDL_PauseAudioDevice(m_musicDev, 1);  // start paused
+  return True;
+}
+
+void SoundManager::oplAudioCallback(void *userdata, unsigned char *stream,
+                                    int len) {
+  SoundManager *self = (SoundManager *)userdata;
+  // Control-side mutation happens under SDL_LockAudioDevice, during
+  // which this callback cannot run, so plain reads are safe here.
+  if (!self->m_musicPlaying || !self->m_soundon || !self->m_adl) {
+    SDL_memset(stream, 0, len);
+    return;
+  }
+  int frames = len / 4;  // stereo S16
+  int samples = frames * 2;
+  int got = adl_play((ADL_MIDIPlayer *)self->m_adl, samples, (short *)stream);
+  if (got < samples) {
+    SDL_memset(stream + got * 2, 0, (size_t)(samples - got) * 2);
+  }
+  int vol = self->m_trackvol;
+  if (vol < 0)
+    vol = 0;
+  if (vol > 100)
+    vol = 100;
+  if (vol != 100) {
+    short *buf = (short *)stream;
+    for (int i = 0; i < samples; i++) {
+      buf[i] = (short)((int)buf[i] * vol / 100);
+    }
+  }
+}
+#endif
 
 Boolean SoundManager::submitRequest(SoundRequest req) {
   for (int i = 0; i < MAX_CHANNELS; i++) {
