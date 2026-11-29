@@ -494,11 +494,23 @@ char* Utils::get_OS_info() {
 #else
 #define UNAME_PATH "/bin/uname"
 #endif
+// Preferred: resolve uname via PATH (NixOS, Wayland, containers).
+// Allows XEVIL_UNAME override, falls back to hardcoded paths.
+#define UNAME_PATH_FALLBACK UNAME_PATH
 
 #ifdef X11
-  FILE* fp = popen(UNAME_PATH " -a","r");
+  FILE* fp = NULL;
   Boolean set = False;
-  if (fp) {
+  const char *unameEnv = getenv("XEVIL_UNAME");
+  const char *candidates[3] = {unameEnv ? unameEnv : "uname",
+                               UNAME_PATH_FALLBACK, NULL};
+  for (int ci = 0; candidates[ci] && !set; ci++) {
+    char cmd[256];
+    snprintf(cmd, sizeof(cmd), "%s -a", candidates[ci]);
+    fp = popen(cmd, "r");
+    if (!fp) {
+      continue;
+    }
     const int BUF_LEN = 120;
     char buffer[120];
     if (fgets(buffer,BUF_LEN,fp) != 0) {
