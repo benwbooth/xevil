@@ -56,21 +56,23 @@ gamepad, keep `cmn/` game logic untouched.
    - `CMakeLists.txt` modern build (GCC 15, Nix).
    - `qt/README.md` scaffold + `docs/` notes.
    - `xevil-nix/flake.nix` Wayland-safe wrapper + SDL outputs.
-2. **SDL audio/gamepad wired to X11:**
-   - Replace `x11/sound.h` dummy with `sdl/` backend when
-     `XEVIL_SDL_AUDIO=1`; un-guard `Game::play_sounds/start/stop`
-     with `#if WIN32 || defined(XEVIL_SDL_AUDIO)`.
-   - Poll SDL GameController each turn, map to `UI_KEYS_*`,
-     call `Viewport::receive_key`.
+2. **SDL audio/gamepad wired to X11 (done):**
+   - `x11/sound.h` uses `sdl/` backend when `XEVIL_SDL_AUDIO=1`;
+     `Game::play_sounds/start/stop` enabled with
+     `#if WIN32 || defined(XEVIL_SDL_AUDIO)`.
+   - SFX via SDL2_mixer WAV chunks; music MIDIs render through an
+     OPL3 emulator (libADLMIDI, DosBox core) when `XEVIL_OPL3=1`.
+   - SDL GameController polled each turn in `Ui::post_clock`, mapped
+     to `UI_KEYS_*`, delivered via `Viewport::receive_key`.
 3. **Qt6 shell (next):**
    - `qt/` implements same `Ui/Viewport/Xvars/SoundManager` headers
      with `QWidget/QPainter/QImage` (XPM loads natively),
      `QTimer` game loop replacing `x11/main.cpp`,
      `QKeyEvent` -> `key_event`, SDL audio/gamepad reused.
    - Keep `cmn/` includes backend-agnostic via `CMN_*` typedef switch.
-4. **Polish:** OGG conversion for MID, settings UI for volumes,
-   controller remap dialog, Wayland/XWayland CI test, Nix `xevil-qt`
-   package + udev/gamepad rules.
+4. **Polish:** settings UI for volumes, controller remap dialog,
+   Wayland/XWayland CI test, Nix `xevil-qt` package + udev/gamepad
+   rules. (No OGG conversion needed - music renders via OPL3.)
 
 ## Build
 
