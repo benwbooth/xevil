@@ -172,6 +172,7 @@ protected:
   void keyReleaseEvent(QKeyEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
 
 private:
   class ArenaWidget;
@@ -260,6 +261,9 @@ private:
   Boolean hudDirty;
   QMenu *burgerMenu;
   QAction *burgerPauseAction;
+
+  // Last wall-clock resize, for animation-friendly rendering.
+  qint64 lastResizeMs;
 
   void toggle_fullscreen();
   /* EFFECTS: Toggle between fullscreen and windowed for this viewport. */

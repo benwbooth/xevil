@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QFontMetrics>
 #include <QGridLayout>
 #include <QKeyEvent>
@@ -18,6 +19,7 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -186,7 +188,8 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
       styleInfo(styleInfo),
       keyObserver(keyObserver),
       burgerMenu(NULL),
-      burgerPauseAction(NULL) {
+      burgerPauseAction(NULL),
+      lastResizeMs(0) {
   keyState = new KeyState();
   keyDispatcher = new KeyDispatcher();
   assert(keyState && keyDispatcher);
@@ -688,6 +691,14 @@ void Viewport::closeEvent(QCloseEvent *event) {
   event->accept();
 }
 
+void Viewport::resizeEvent(QResizeEvent *event) {
+  // Timestamp only: pre_clock() keeps repainting (cheap image scale)
+  // but skips the full world re-render while resizes stream in, so WM
+  // animations (maximize etc.) aren't starved by software rendering.
+  lastResizeMs = QDateTime::currentMSecsSinceEpoch();
+  QWidget::resizeEvent(event);
+}
+
 // Take appropriate action in response to an ITcommand.
 void Viewport::dispatch(ITcommand command, void *) {
   if (!acceptInput) {
@@ -994,6 +1005,15 @@ void Viewport::post_clock() {
 void Viewport::render_arena() {
   if (promptDifficulty || cleared || paused) {
     return;  // Overlay/text painted by draw_canvas instead.
+  }
+
+  // While the WM animates (maximize, snap, ...), resizes stream in at
+  // display rate. Skip the expensive full world re-render and let
+  // draw_canvas() scale the cached image; the fresh frame lands once
+  // resizes settle (redrawArena stays set).
+  if (!arenaImage.isNull() && lastResizeMs &&
+      QDateTime::currentMSecsSinceEpoch() - lastResizeMs < 250) {
+    return;
   }
 
   if (arenaImage.isNull()) {
