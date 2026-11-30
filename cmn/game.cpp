@@ -1130,10 +1130,18 @@ void Game::pre_clock() {
   }
 
   // Start new demo.
+  // Qt/modern UX: any input starts a real game so the title is
+  // controller-operable (X11 legacy cycles demos on Space).
   if (!pause &&
-      state == demoOn && 
+      (state == demoOn || state == demoExtra) &&
       ui && ui->other_input()) {
-    timer.set(0);
+#if defined(QT_BACKEND)
+    new_game();
+#else
+    if (state == demoOn) {
+      timer.set(0);
+    }
+#endif
   }
 
   // Must be after Client::yield() and before clearRegisteredSounds()

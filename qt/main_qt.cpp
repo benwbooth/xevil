@@ -1,6 +1,10 @@
-// Qt entry point: QApplication + QTimer game loop (replaces x11/main.cpp).
-// One timer tick = one turn: pre_clock, post_clock, quit check, yield
-// (yield paces standalone and pumps Client/Server sockets, as on X11).
+// Qt entry point: QApplication + non-blocking game loop (replaces x11/main.cpp).
+// One singleShot tick = one turn: pre_clock, post_clock, quit check, then
+// schedule the next turn after the remaining quanta. Never blocks the Qt
+// event loop with select(): window-manager animations (maximize, etc.)
+// stay smooth because control returns to Qt between turns. Standalone
+// pacing is done by the singleShot delay itself; network roles get a
+// zero-timeout socket pump (no sleep) before scheduling.
 
 #include <QApplication>
 #include <QPalette>
@@ -10,7 +14,9 @@
 #include <sys/time.h>
 
 #include <cstdlib>
+#include <functional>
 #include <iostream>
+#include <memory>
 
 #include "neth.h"
 #include "game.h"
@@ -82,13 +88,19 @@ int main(int argc, char **argv) {
   TurnStarter turnStarter(&startTime);
   turnStarter.start_turn();
 
-  QTimer timer;
   long total = 0;
-  QObject::connect(&timer, &QTimer::timeout, [&]() {
-    Quanta quanta = game->get_quanta();
-    if (timer.interval() != (int)quanta) {
-      timer.setInterval((int)quanta);
+  // Recursive singleShot chain: each turn schedules the next after the
+  // leftover quanta, so the Qt event loop runs freely in between.
+  // Must survive Game deletion on quit, hence the heap-held functor.
+  auto step = std::make_shared<std::function<void()>>();
+  *step = [&, step]() {
+    if (!game) {
+      return;
     }
+    // Mark this turn's start first: pacing below measures processing
+    // time only, the wait happens in the event loop.
+    turnStarter.start_turn();
+    Quanta quanta = game->get_quanta();
 
     // Clock the game
     total++;
@@ -108,11 +120,33 @@ int main(int argc, char **argv) {
       return;
     }
 
-    // Let game decide how to throw time away (standalone pacing,
-    // Client/Server socket pumps).
-    game->yield(startTime, quanta, &turnStarter);
-  });
-  timer.start((int)game->get_quanta());
+    // Non-blocking pump for network roles (zero timeout: drain sockets,
+    // no sleep). Standalone needs no pump at all. Preserve startTime
+    // across the pump: yield(0) would reset it via TurnStarter.
+    RoleP role = game->get_role();
+    if (role && role->get_type() != R_STAND_ALONE) {
+      struct timeval saved = startTime;
+      game->yield(saved, 0, &turnStarter);
+      startTime = saved;
+    }
+
+    // Pace via the event loop instead of select-sleep: return to Qt
+    // now, wake up after the leftover quanta. WM animations run here.
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    long elapsed =
+        (now.tv_sec - startTime.tv_sec) * 1000 +
+        (now.tv_usec - startTime.tv_usec) / 1000;
+    long remaining = (long)quanta - elapsed;
+    if (remaining < 0) {
+      remaining = 0;
+    }
+    if (remaining > 1000) {
+      remaining = 999;  // same clamp as Role::compute_remaining
+    }
+    QTimer::singleShot((int)remaining, &app, *step);
+  };
+  QTimer::singleShot(0, &app, *step);
 
   int ret = app.exec();
   if (game) {

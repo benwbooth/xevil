@@ -535,10 +535,10 @@ void Ui::key_event(int qtKey, unsigned int qtMods, Boolean down) {
   }
 
   if (down) {
-    // Restart game if space pressed (X11 parity).
-    if (qtKey == Qt::Key_Space) {
-      otherInput = True;
-    }
+    // Any key starts a real game from the attract demo (Qt modern UX;
+    // X11 legacy only used Space to cycle demos). Harmless during play:
+    // other_input is ignored except in demo/gameOver states.
+    otherInput = True;
     if (!found) {
       // Undocumented pause key feature (X11 parity).
       if (qtKey == Qt::Key_F1) {
