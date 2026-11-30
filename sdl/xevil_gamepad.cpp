@@ -100,9 +100,15 @@ static bool btn(SDL_Gamepad *c, SDL_GamepadButton b) {
   return c && SDL_GetGamepadButton(c, b) != 0;
 }
 
-static void emitMove(XevilGamepadManager::KeySink sink, bool *prev, int dx,
-                     int dy) {
-  // dx,dy in {-1,0,1}. Map to IT_* movement key index.
+static void emitDirWeapon(XevilGamepadManager::KeySink sink, bool *prev,
+                            int dx, int dy, bool fire) {
+  // dx,dy in {-1,0,1}. Twin-stick: assert one movement-direction key
+  // (IT_CENTER..IT_UP_R) plus the fire modifier (IT_WEAPON_CENTER).
+  // KeyDispatcher turns fire+direction into IT_WEAPON_<dir> shots, and
+  // fire alone into a facing-direction shot -- the same behavior as
+  // keyboard fire+direction. Single emitter so aim and movement never
+  // fight over the shared direction slots: the caller passes the
+  // winning direction (aim wins while active).
   int key = -1;
   if (dx == 0 && dy == 0)
     key = 0;  // IT_CENTER
@@ -122,8 +128,6 @@ static void emitMove(XevilGamepadManager::KeySink sink, bool *prev, int dx,
     key = 7;  // IT_UP
   else if (dx == 1 && dy == -1)
     key = 8;  // IT_UP_R
-  // Press exactly one movement key at a time (KeyDispatcher also handles
-  // combos, but single-key is cleaner for sticks).
   for (int k = 0; k <= 8; k++) {
     bool want = (k == key);
     if (want != prev[k]) {
@@ -131,6 +135,11 @@ static void emitMove(XevilGamepadManager::KeySink sink, bool *prev, int dx,
       if (sink)
         sink(k, want);
     }
+  }
+  if (fire != prev[9]) {
+    prev[9] = fire;
+    if (sink)
+      sink(9, fire);  // IT_WEAPON_CENTER
   }
 }
 
@@ -180,6 +189,8 @@ void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
     }
     bool *prev = m_prevDown[p];
 
+    // Left stick / d-pad: movement (IT_R..IT_UP_R, IT_CENTER idle).
+    // Screen Y is down-positive in IT_* (DN=+1); SDL Y down is +.
     int dx = 0, dy = 0;
     Sint16 lx = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFTX);
     Sint16 ly = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFTY);
@@ -200,47 +211,80 @@ void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
       dy = -1;
     else if (btn(c, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
       dy = 1;
-    // Screen Y is down-positive in IT_* (DN=+1); SDL Y down is +.
-    emitMove(out, prev, dx, dy);
 
-    // Fire + weapon/item buttons. Index matches coord.h order.
+    // Twin-stick aim: right stick, else ABXY face buttons as a second
+    // stick (X=left, Y=up, B=right, A=down; combos give diagonals).
+    // While aiming, direction slots + fire modifier are asserted and
+    // KeyDispatcher turns them into IT_WEAPON_<dir> shots.
+    int adx = 0, ady = 0;
+    bool aim = false;
+    Sint16 rx = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHTX);
+    Sint16 ry = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHTY);
+    if (rx < -thresh) {
+      adx = -1;
+      aim = true;
+    } else if (rx > thresh) {
+      adx = 1;
+      aim = true;
+    }
+    if (ry < -thresh) {
+      ady = -1;
+      aim = true;
+    } else if (ry > thresh) {
+      ady = 1;
+      aim = true;
+    }
+    if (btn(c, SDL_GAMEPAD_BUTTON_WEST)) {
+      adx = -1;
+      aim = true;
+    } else if (btn(c, SDL_GAMEPAD_BUTTON_EAST)) {
+      adx = 1;
+      aim = true;
+    }
+    if (btn(c, SDL_GAMEPAD_BUTTON_NORTH)) {
+      ady = -1;
+      aim = true;
+    } else if (btn(c, SDL_GAMEPAD_BUTTON_SOUTH)) {
+      ady = 1;
+      aim = true;
+    }
+    // Right trigger fires in the facing/last direction (no aim).
+    bool rtFire =
+        SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
+    if (aim) {
+      emitDirWeapon(out, prev, adx, ady, true);
+    } else {
+      emitDirWeapon(out, prev, dx, dy, rtFire);
+    }
+
+    // Weapon/item/misc buttons. Index matches coord.h order.
+    // (Fire/aim handled above; LT took over item-use from X/Y.)
     struct Map {
       SDL_GamepadButton sdl;
       int vkey;
     };
     static const Map maps[] = {
-        {SDL_GAMEPAD_BUTTON_SOUTH, 9},          // IT_WEAPON_CENTER (A)
         {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 10},  // IT_WEAPON_CHANGE
         {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 11}, // IT_WEAPON_DROP
-        {SDL_GAMEPAD_BUTTON_WEST, 12},           // IT_ITEM_USE (X)
         {SDL_GAMEPAD_BUTTON_BACK, 13},           // IT_ITEM_CHANGE
         {SDL_GAMEPAD_BUTTON_START, 14},          // IT_ITEM_DROP
         {SDL_GAMEPAD_BUTTON_GUIDE, 15},          // IT_CHAT
     };
     for (size_t i = 0; i < sizeof(maps) / sizeof(maps[0]); i++) {
       bool want = btn(c, maps[i].sdl);
-      // Right trigger also fires.
-      if (maps[i].vkey == 9) {
-        Sint16 rt = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
-        if (rt > 8000)
-          want = true;
-        // EAST (B) also fires for convenience.
-        if (btn(c, SDL_GAMEPAD_BUTTON_EAST))
-          want = true;
-      }
-      // NORTH (Y) also uses items.
-      if (maps[i].vkey == 12 && btn(c, SDL_GAMEPAD_BUTTON_NORTH))
-        want = true;
       if (want != prev[maps[i].vkey]) {
         prev[maps[i].vkey] = want;
         out(maps[i].vkey, want);
       }
     }
-
-    // Right stick aims: while deflected, FIRE held + direction would
-    // need aimed-shot routing in the viewport; movement-only here to
-    // avoid misfires (same policy as before).
-    (void)dx;
-    (void)dy;
+    // Left trigger: use item (vkey 12).
+    {
+      bool want =
+          SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
+      if (want != prev[12]) {
+        prev[12] = want;
+        out(12, want);
+      }
+    }
   }
 }

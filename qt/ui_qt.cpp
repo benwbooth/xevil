@@ -407,7 +407,8 @@ void Ui::prompt_confirm() { change_difficulty(promptSelection); }
 
 Boolean Ui::prompt_handle(int key, Boolean down) {
   // Gamepad virtual keys while the difficulty prompt is up.
-  // Fire (A/RT/B) confirms; d-pad/stick moves the selection.
+  // Any fire control (face buttons/right stick/RT) confirms via
+  // IT_WEAPON_CENTER; d-pad/left stick moves the selection.
   if (!down) {
     return True;
   }
@@ -650,8 +651,8 @@ void Ui::poll_gamepad() {
 
   // Modal dialog open (license/help/controls): drive it with the pad so
   // the game is fully controller-operable, even before any viewport
-  // exists. A/RT/Start = activate, B/Guide = cancel, X = space,
-  // d-pad/stick = arrows, LB/RB = focus prev/next.
+  // exists. Fire buttons/RT/START = activate, B/GUIDE = cancel,
+  // LT = space, d-pad/stick = arrows, LB/RB = focus prev/next.
   if (QWidget *modal = QApplication::activeModalWidget()) {
     // Activation keys go to the dialog itself (dialog-level
     // accept/reject/default-button). Navigation keys go to the focused
@@ -708,8 +709,8 @@ void Ui::poll_gamepad() {
           }
           qk = Qt::Key_Up;
           break;
-        case 9:   // fire (A/RT/B): activate default button
-        case 14:  // START
+        case 9:   // fire (face buttons/right stick/RT): activate
+        case 14:  // START: activate default button
           tgt = dialogTarget;
           qk = Qt::Key_Return;
           break;
@@ -845,11 +846,12 @@ void Ui::show_help() {
          "use/change/drop item, Space chat. F1 pauses.\n\n"
          "Player 2 (left side): L/;/./,/M,K,I,O,P move, A fire, S/D weapons,\n"
          "Z/X/C items, F3 chat.\n\n"
-         "Gamepad: left stick/d-pad moves, RT or A fires (shoot/punch),\n"
-         "B fires too, LB/RB change/drop weapon, X/Y use items,\n"
-         "Select/Start items, Guide chat. Any button starts the game\n"
-         "and unpauses. In dialogs: A/RT/Start = OK, B/Guide = cancel,\n"
-         "X = space, d-pad = arrows, LB/RB = prev/next field.\n\n"
+         "Gamepad (twin-stick): left stick/d-pad moves, right stick\n"
+         "fires in its direction, X/Y/B/A fire left/up/right/down,\n"
+         "RT fires (facing), LT uses items, LB/RB change/drop weapon,\n"
+         "BACK/START items, GUIDE chat. Any button starts the game\n"
+         "and unpauses. In dialogs: fire buttons/START = OK, B/GUIDE =\n"
+         "cancel, LT = space, d-pad = arrows, LB/RB = prev/next field.\n\n"
          "Menus (top bar, also mirrored to the desktop global menu):\n"
          "Game (new/quit), Players (humans/enemies/cooperative),\n"
          "Style (Kill/Duel/Extended/Training), Options (pause/speed/\n"

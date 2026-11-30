@@ -669,6 +669,11 @@ void Viewport::process_key_event(int qtKey, unsigned int qtMods,
 }
 
 void Viewport::keyPressEvent(QKeyEvent *event) {
+  // Ignore auto-repeat: KeyState is level-triggered so repeats carry no
+  // new information, and they would toggle pause on->off instantly.
+  if (event->isAutoRepeat()) {
+    return;
+  }
   process_key_event(event->key(), (unsigned int)event->modifiers(), True);
 }
 

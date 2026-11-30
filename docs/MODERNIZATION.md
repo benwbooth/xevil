@@ -102,10 +102,13 @@ Nix: `nix run ~/src/xevil-nix#xevil-qt -- --help` (native Wayland),
 ## Gamepad default map
 
 - Left stick / D-pad: movement (`IT_R..IT_UP_R`, `IT_CENTER` idle).
-- Fire button (A/RT, also B): `IT_WEAPON_CENTER` — this both SHOOTS
-  the equipped weapon and PUNCHES when unarmed (the game maps
-  hand-to-hand to the same attack command).
-- LB / RB: `IT_WEAPON_CHANGE` / `IT_WEAPON_DROP`.
+- Twin-stick fire: right stick fires in its direction; X/Y/B/A fire
+  left/up/right/down (combos give diagonals). Implemented as
+  direction keys + `IT_WEAPON_CENTER`, so `KeyDispatcher` produces
+  `IT_WEAPON_<dir>` shots — the same as keyboard fire+direction.
+  RT fires in the facing/last direction (no aim). Fire shoots your
+  weapon, and punches with empty hands (same attack command).
+- LT: `IT_ITEM_USE`. LB / RB: `IT_WEAPON_CHANGE` / `IT_WEAPON_DROP`.
 - X / Y: `IT_ITEM_USE`. BACK: item change. START: drop item.
 - Guide: `IT_CHAT` (chat box). Menus: hamburger button top-left, F1 pauses.
 - Any pad button starts the game from the attract demo and unpauses.

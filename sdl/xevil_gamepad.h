@@ -9,12 +9,14 @@
 // IT_WEAPON_CHANGE=10, IT_WEAPON_DROP=11, IT_ITEM_USE=12, IT_ITEM_CHANGE=13,
 // IT_ITEM_DROP=14, IT_CHAT=15. UI_KEYS_MAX=16.
 //
-// Default map:
+// Default map (twin-stick):
 //   left stick / d-pad       -> movement (IT_R..IT_UP_R, IT_CENTER idle)
-//   RT / SOUTH (A)           -> IT_WEAPON_CENTER (fire)
-//   EAST (B)                 -> IT_WEAPON_CENTER (fire, alt)
+//   right stick              -> aim + fire in stick direction
+//   X / Y / B / A            -> fire left / up / right / down
+//                              (combos give diagonals)
+//   RT                       -> fire in facing/last direction
+//   LT                       -> IT_ITEM_USE
 //   LB / RB                  -> IT_WEAPON_CHANGE / IT_WEAPON_DROP
-//   WEST (X) / NORTH (Y)     -> IT_ITEM_USE
 //   BACK / START             -> IT_ITEM_CHANGE / IT_ITEM_DROP
 //   GUIDE                    -> IT_CHAT
 //
