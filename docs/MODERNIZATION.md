@@ -1,7 +1,7 @@
-# XEvil modernization plan: Qt6 + SDL2 audio + gamepad, Wayland-safe
+# XEvil modernization: Qt6 + SDL3 audio + gamepad, Wayland-native
 
-Status: foundation landed on `modern-qt` branch. Full Qt viewport port is
-phased; legacy X11 still builds and runs.
+Status: implemented on `modern-qt` branch (`xevil` Qt6 app,
+`xevil-sdl` X11 app). Legacy X11 makefiles still build.
 
 ## Why
 
@@ -18,7 +18,7 @@ systems:
 - Old `Makefile`/`config.mk` assumes `HOSTTYPE`, `-m64`, X11R6 paths;
   breaks on GCC 15 (e.g. `<strstream>`, implicit includes).
 
-Goal: Qt6 for windowing/rendering (Wayland-native), SDL2 for audio +
+Goal: Qt6 for windowing/rendering (Wayland-native), SDL3 for audio +
 gamepad, keep `cmn/` game logic untouched.
 
 ## Interface inventory (from source)
@@ -50,26 +50,35 @@ gamepad, keep `cmn/` game logic untouched.
 
 ## Phases
 
-1. **Foundation (done in this commit):**
+1. **Foundation:**
    - `assets/sounds/`, `assets/music/`, `assets/SOUNDMAP.md`.
-   - `sdl/` SDL2_mixer sound + SDL2 gamepad (drop-in, X11-compatible).
+   - `sdl/` SDL3 sound (streams) + SDL3 gamepad (drop-in, X11-compatible).
    - `CMakeLists.txt` modern build (GCC 15, Nix).
-   - `qt/README.md` scaffold + `docs/` notes.
-   - `xevil-nix/flake.nix` Wayland-safe wrapper + SDL outputs.
-2. **SDL audio/gamepad wired to X11 (done):**
-   - `x11/sound.h` uses `sdl/` backend when `XEVIL_SDL_AUDIO=1`;
-     `Game::play_sounds/start/stop` enabled with
+   - `qt/` full Qt6 frontend (see below).
+   - `xevil-nix/flake.nix` with Wayland-native `xevil-qt` package.
+2. **Audio/gamepad wired in:**
+   - `x11/sound.h`, `qt/sound.h` use `sdl/` backend when
+     `XEVIL_SDL_AUDIO=1`; `Game::play_sounds/start/stop` enabled with
      `#if WIN32 || defined(XEVIL_SDL_AUDIO)`.
-   - SFX via SDL2_mixer WAV chunks; music MIDIs render through an
-     OPL3 emulator (libADLMIDI, DosBox core) when `XEVIL_OPL3=1`.
-   - SDL GameController polled each turn in `Ui::post_clock`, mapped
-     to `UI_KEYS_*`, delivered via `Viewport::receive_key`.
-3. **Qt6 shell (done):**
+   - SFX are decoded WAVs played on a pool of SDL audio streams with
+     per-shot DirectSound-style volume/pan; music MIDIs render through
+     an OPL3 emulator (libADLMIDI, DosBox core) when `XEVIL_OPL3=1.
+   - `SoundNames::lookup()` returns non-zero on SDL builds so the
+     `Locator::submitSoundRequest()` filter passes sounds (it was 0
+     on X11, muting all SFX).
+   - SDL gamepad polled every gamepad-tick (dedicated 30 ms timer, so
+     modal dialogs stay drivable), hotplug rescan, mapped to
+     `UI_KEYS_*`, delivered via `Viewport::receive_key`.
+   - Controller can start the game (demo -> game), unpause, drive
+     license/help/controls dialogs, and the difficulty prompt.
+3. **Qt6 shell:**
    - `qt/` implements the same `Ui`/`Viewport`/`Xvars`/`SoundManager`
      contract as `x11/` with canvas rendering (`QImage` + `QPainter`),
-     button-strip menus + popup `QMenu`s (a `QMenuBar` crashes some Qt
-     platform plugins), `QKeyEvent` input with rebindable keymaps,
-     learn-controls/help/license dialogs. SDL audio/gamepad reused.
+     native `QMenuBar` (button-strip fallback where it crashes:
+     offscreen/minimal), in-window hamburger menu, widget HUD,
+     dark Fusion theme, resizable + fullscreen.
+   - `QKeyEvent` input with rebindable keymaps (learn-controls dialog),
+     license/help dialogs, all gamepad-operable.
    - `cmn/` includes stay backend-agnostic via `-Iqt` include order.
 4. **Polish:** volume settings UI, controller remap persistence,
    Wayland CI test, gamepad udev rules. (No OGG conversion needed -
@@ -82,21 +91,24 @@ Legacy: `make x11/REDHAT_LINUX` (still works, needs X11 + bitmap fonts).
 Modern (new):
 
 ```sh
-cmake -B build -DXEVIL_SDL_AUDIO=ON -DXEVIL_GAMEPAD=ON
+cmake -B build -DXEVIL_SDL_AUDIO=ON -DXEVIL_GAMEPAD=ON -DXEVIL_OPL3=ON -DXEVIL_QT=ON
 cmake --build build
 ./build/xevil --help
 ```
 
-Nix: `nix run ./xevil-nix#xevil-sdl -- --help`
-(see `~/src/xevil-nix/flake.nix`).
+Nix: `nix run ~/src/xevil-nix#xevil-qt -- --help` (native Wayland),
+`nix run ~/src/xevil-nix#xevil-sdl -- --help` (X11).
 
 ## Gamepad default map
 
 - Left stick / D-pad: movement (`IT_R..IT_UP_R`, `IT_CENTER` idle).
-- Right stick / ABXY: weapon aim (`IT_WEAPON_*` via `WEAPON_CENTER` latch).
-- RT / A: `IT_WEAPON_CENTER` (fire), LB/RB: `IT_WEAPON_CHANGE/DROP`.
-- LT / Y: `IT_ITEM_USE`, Select/Start: `IT_ITEM_CHANGE/DROP`,
-  Back: `IT_CHAT`, Start: pause.
+- Fire button (A/RT, also B): `IT_WEAPON_CENTER` — this both SHOOTS
+  the equipped weapon and PUNCHES when unarmed (the game maps
+  hand-to-hand to the same attack command).
+- LB / RB: `IT_WEAPON_CHANGE` / `IT_WEAPON_DROP`.
+- X / Y: `IT_ITEM_USE`. BACK: item change. START: drop item.
+- Guide: `IT_CHAT` (chat box). Menus: hamburger button top-left, F1 pauses.
+- Any pad button starts the game from the attract demo and unpauses.
 - Injected via `receive_key(key,down)`, preserving `KeyDispatcher`.
 
-See `sdl/xevil_gamepad.h` and subagent input audit.
+See `sdl/xevil_gamepad.h`.
