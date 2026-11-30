@@ -64,15 +64,16 @@ gamepad, keep `cmn/` game logic untouched.
      OPL3 emulator (libADLMIDI, DosBox core) when `XEVIL_OPL3=1`.
    - SDL GameController polled each turn in `Ui::post_clock`, mapped
      to `UI_KEYS_*`, delivered via `Viewport::receive_key`.
-3. **Qt6 shell (next):**
-   - `qt/` implements same `Ui/Viewport/Xvars/SoundManager` headers
-     with `QWidget/QPainter/QImage` (XPM loads natively),
-     `QTimer` game loop replacing `x11/main.cpp`,
-     `QKeyEvent` -> `key_event`, SDL audio/gamepad reused.
-   - Keep `cmn/` includes backend-agnostic via `CMN_*` typedef switch.
-4. **Polish:** settings UI for volumes, controller remap dialog,
-   Wayland/XWayland CI test, Nix `xevil-qt` package + udev/gamepad
-   rules. (No OGG conversion needed - music renders via OPL3.)
+3. **Qt6 shell (done):**
+   - `qt/` implements the same `Ui`/`Viewport`/`Xvars`/`SoundManager`
+     contract as `x11/` with canvas rendering (`QImage` + `QPainter`),
+     button-strip menus + popup `QMenu`s (a `QMenuBar` crashes some Qt
+     platform plugins), `QKeyEvent` input with rebindable keymaps,
+     learn-controls/help/license dialogs. SDL audio/gamepad reused.
+   - `cmn/` includes stay backend-agnostic via `-Iqt` include order.
+4. **Polish:** volume settings UI, controller remap persistence,
+   Wayland CI test, gamepad udev rules. (No OGG conversion needed -
+   music renders via OPL3.)
 
 ## Build
 

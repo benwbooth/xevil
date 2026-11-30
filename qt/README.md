@@ -1,7 +1,7 @@
-# Qt6 port scaffold (phase 3)
+# Qt6 port (implemented, native Wayland)
 
-`cmn/` game logic is kept untouched. `qt/` will implement the same
-`Ui`/`Viewport`/`Xvars`/`SoundManager` contract currently in `x11/`
+`cmn/` game logic is kept untouched. `qt/` implements the same
+`Ui`/`Viewport`/`Xvars`/`SoundManager` contract as `x11/`
 (see `docs/MODERNIZATION.md` interface inventory), with:
 
 - `QtViewport : QWidget` per player, `QPainter` + `QImage` (XPM loads
