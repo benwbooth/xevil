@@ -1,5 +1,5 @@
-// Gamepad -> virtual-key injector for XEvil.
-// Maps SDL2 GameControllers to UI_KEYS_* virtual keys (0..UI_KEYS_MAX-1)
+// Gamepad -> virtual-key injector for XEvil (SDL3 backend).
+// Maps SDL3 gamepads to UI_KEYS_* virtual keys (0..UI_KEYS_MAX-1)
 // and delivers them via a callback, typically Viewport::receive_key(key,down)
 // or KeyState::set(key,down). This preserves KeyDispatcher latch/diagonal/
 // priority logic (see docs/MODERNIZATION.md and input audit).
@@ -10,16 +10,18 @@
 // IT_ITEM_DROP=14, IT_CHAT=15. UI_KEYS_MAX=16.
 //
 // Default map:
-//   left stick / dpad       -> movement 0..8
-//   right stick / ABXY      -> weapon aim (emitted as WEAPON_CENTER latch +
-//                              direction; KeyDispatcher resolves to
-//                              IT_WEAPON_*). Here we emit IT_WEAPON_CENTER
-//                              plus direction keys; dispatcher does the rest.
-//   RT / A                  -> IT_WEAPON_CENTER (fire)
-//   LB / RB                 -> IT_WEAPON_CHANGE / IT_WEAPON_DROP
-//   LT / Y                  -> IT_ITEM_USE
-//   Select / Start          -> IT_ITEM_CHANGE / IT_ITEM_DROP
-//   Back (guide)            -> IT_CHAT
+//   left stick / d-pad       -> movement (IT_R..IT_UP_R, IT_CENTER idle)
+//   RT / SOUTH (A)           -> IT_WEAPON_CENTER (fire)
+//   EAST (B)                 -> IT_WEAPON_CENTER (fire, alt)
+//   LB / RB                  -> IT_WEAPON_CHANGE / IT_WEAPON_DROP
+//   WEST (X) / NORTH (Y)     -> IT_ITEM_USE
+//   BACK / START             -> IT_ITEM_CHANGE / IT_ITEM_DROP
+//   GUIDE                    -> IT_CHAT
+//
+// Hotplug: the pad list is re-scanned every poll(), so controllers
+// connected after launch (or taken over by Steam Input, which shows up
+// as a virtual pad) are picked up automatically. Pads found are logged
+// to stderr with their mapping status for diagnosis.
 #ifndef XEVIL_GAMEPAD_H
 #define XEVIL_GAMEPAD_H
 
@@ -32,7 +34,8 @@ public:
   XevilGamepadManager();
   ~XevilGamepadManager();
 
-  // Open first available controllers. Safe to call with no pad attached.
+  // Open gamepad subsystem and scan for available controllers. Safe to
+  // call with no pad attached.
   void open();
 
   // Poll once per turn; emits key down/up transitions to sink.
@@ -44,8 +47,10 @@ public:
   int controllersFound() const { return m_num; }
 
 private:
+  void rescan();
   int m_num;
-  void *m_impl;  // SDL_GameController pointers, SDL not exposed in header
+  void *m_pads[2];  // SDL_Gamepad pointers (SDL3 not exposed in header)
+  unsigned int m_padIds[2];  // SDL_JoystickID for change detection
   bool m_prevDown[2][16];
 };
 

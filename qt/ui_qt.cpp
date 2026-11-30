@@ -578,6 +578,11 @@ void Ui::post_clock() {
 #ifdef XEVIL_GAMEPAD
   poll_gamepad();
 #endif
+#ifdef XEVIL_SDL_AUDIO
+  if (soundManager) {
+    soundManager->pumpMusic();
+  }
+#endif
   for (int n = 0; n < viewports.length(); n++) {
     ((Viewport *)viewports.get(n))->post_clock();
   }

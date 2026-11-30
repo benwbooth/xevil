@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(xevil-modern CXX C)
 
 # Modern build for XEvil fork (modern-qt branch).
-# Legacy makefiles still work; CMake adds GCC15 fixes + SDL2/Qt6.
+# Legacy makefiles still work; CMake adds GCC15 fixes + SDL3/Qt6.
 #
 #   cmake -B build -DXEVIL_SDL_AUDIO=ON -DXEVIL_GAMEPAD=ON -DXEVIL_OPL3=ON
 #   cmake --build build
@@ -11,10 +11,10 @@ project(xevil-modern CXX C)
 #
 # X11 frontend: cmn/ + x11/ + sdl/. Qt6 frontend (native Wayland):
 # cmn/ + qt/ + sdl/. Music MIDIs render through an OPL3 emulator
-# (libADLMIDI) when XEVIL_OPL3 is on, else SDL_mixer.
+# (libADLMIDI) when XEVIL_OPL3 is on, else music is silent.
 
-option(XEVIL_SDL_AUDIO "Enable SDL2_mixer SFX + music backend (SoundManager)" ON)
-option(XEVIL_GAMEPAD "Enable SDL2 gamepad -> virtual keys" ON)
+option(XEVIL_SDL_AUDIO "Enable SDL3 audio: SFX + OPL3 music (SoundManager)" ON)
+option(XEVIL_GAMEPAD "Enable SDL3 gamepad -> virtual keys" ON)
 option(XEVIL_OPL3 "Render MIDI music via OPL3 emulator (libADLMIDI)" ON)
 option(XEVIL_QT "Build the Qt6 frontend (native Wayland) instead of X11" OFF)
 
@@ -41,8 +41,9 @@ endif()
 
 if(XEVIL_SDL_AUDIO OR XEVIL_GAMEPAD)
   find_package(PkgConfig REQUIRED)
-  pkg_check_modules(SDL2_DEP REQUIRED sdl2)
-  pkg_check_modules(SDL_MIXER REQUIRED SDL2_mixer)
+  if(XEVIL_SDL_AUDIO OR XEVIL_GAMEPAD)
+    pkg_check_modules(SDL3_DEP REQUIRED sdl3)
+  endif()
 endif()
 
 if(XEVIL_OPL3)
@@ -55,7 +56,7 @@ if(XEVIL_OPL3)
     pkg_check_modules(ADLMIDI adlmidi)
   endif()
   if(NOT ADLMIDI_FOUND)
-    message(FATAL_ERROR "XEVIL_OPL3=ON but libADLMIDI not found. Install it, set PKG_CONFIG_PATH/CMAKE_PREFIX_PATH, or use -DXEVIL_OPL3=OFF for SDL_mixer MIDI.")
+    message(FATAL_ERROR "XEVIL_OPL3=ON but libADLMIDI not found. Install it, set PKG_CONFIG_PATH/CMAKE_PREFIX_PATH, or use -DXEVIL_OPL3=OFF (music will be silent).")
   endif()
   add_compile_definitions(XEVIL_OPL3=1)
 endif()
@@ -114,8 +115,8 @@ if(XEVIL_QT)
   target_link_libraries(xevil PRIVATE Qt6::Widgets)
 endif()
 if(XEVIL_SDL_AUDIO OR XEVIL_GAMEPAD)
-  target_include_directories(xevil PRIVATE ${SDL2_DEP_INCLUDE_DIRS} ${SDL_MIXER_INCLUDE_DIRS})
-  target_link_libraries(xevil PRIVATE ${SDL2_DEP_LIBRARIES} ${SDL_MIXER_LIBRARIES})
+  target_include_directories(xevil PRIVATE ${SDL3_DEP_INCLUDE_DIRS})
+  target_link_libraries(xevil PRIVATE ${SDL3_DEP_LIBRARIES})
 endif()
 if(XEVIL_OPL3)
   target_include_directories(xevil PRIVATE ${ADLMIDI_INCLUDE_DIRS})

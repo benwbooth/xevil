@@ -171,6 +171,10 @@ private:
   /* EFFECTS: Re-render the world + objects + ticks + arena message
      into the arena image. */
 
+  QRect arena_dest_rect(const QSize &avail) const;
+  /* EFFECTS: Arena rect fitted into avail above the HUD text block,
+     keeping aspect ratio. */
+
   void follow_intel();
   void update_statuses();
   void draw_canvas(QPainter &p);
@@ -233,6 +237,9 @@ private:
   ArenaWidget *arenaWidget;
   ChatEdit *chatEdit;
   QVBoxLayout *topLayout;
+
+  void toggle_fullscreen();
+  /* EFFECTS: Toggle between fullscreen and windowed for this viewport. */
 
   static Boolean acceptInput;
   static Boolean reduceDraw;

@@ -44,6 +44,8 @@ int main(int argc, char **argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName("XEvil");
   QApplication::setOrganizationName("xevil");
+  QApplication::setDesktopFileName("xevil-qt");
+  QApplication::setWindowIcon(QIcon::fromTheme("xevil"));
 
   Utils::seed_random();
 
