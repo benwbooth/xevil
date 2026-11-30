@@ -227,6 +227,10 @@ class Ui: public IDifficultyCallback,
   virtual void key_event(int dpyNum,int keycode,Boolean down);
   /* NOTE: For implementing IKeyObserver. */
 
+  Boolean paused_input(Boolean down);
+  /* EFFECTS: Swallow a press while paused (unpauses). Lets gamepads
+     unpause too, since they bypass key_event. */
+
 #if 0
   virtual void send_chat_request(const char* receiver,const char* message);
   /* NOTE: For implementing IChatObserver. */

@@ -597,11 +597,97 @@ void Ui::poll_gamepad() {
   if (mgr->controllersFound() == 0) {
     return;
   }
+
+  // Modal dialog open (license/help/controls/pause menu): drive it
+  // with the pad so the game is fully controller-operable.
+  // A/RT/Start = activate, B/Guide = cancel, X = space,
+  // d-pad/stick = arrows, LB/RB = focus prev/next.
+  if (QWidget *modal = QApplication::activeModalWidget()) {
+    QObject *target =
+        modal->focusWidget() ? (QObject *)modal->focusWidget() : (QObject *)modal;
+    XevilGamepadManager::KeySink nav = [target, this](int key, Boolean down) {
+      int qk = 0;
+      int mods = 0;
+      switch (key) {
+        case 1:  // IT_R
+          qk = Qt::Key_Right;
+          break;
+        case 5:  // IT_L
+          qk = Qt::Key_Left;
+          break;
+        case 7:  // IT_UP
+          qk = Qt::Key_Up;
+          break;
+        case 3:  // IT_DN
+          qk = Qt::Key_Down;
+          break;
+        case 2:  // IT_DN_R: right then down
+          if (down) {
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
+          }
+          qk = Qt::Key_Down;
+          break;
+        case 4:  // IT_DN_L
+          if (down) {
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
+          }
+          qk = Qt::Key_Down;
+          break;
+        case 6:  // IT_UP_L
+          if (down) {
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
+          }
+          qk = Qt::Key_Up;
+          break;
+        case 8:  // IT_UP_R
+          if (down) {
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
+          }
+          qk = Qt::Key_Up;
+          break;
+        case 9:   // fire (A/RT/B)
+        case 14:  // START
+          qk = Qt::Key_Return;
+          break;
+        case 12:  // X: space (toggles checkboxes)
+          qk = Qt::Key_Space;
+          break;
+        case 13:  // BACK
+        case 15:  // GUIDE
+          qk = Qt::Key_Escape;
+          break;
+        case 10:  // LB: focus previous
+          qk = Qt::Key_Tab;
+          mods = Qt::ShiftModifier;
+          break;
+        case 11:  // RB: focus next
+          qk = Qt::Key_Tab;
+          break;
+        default:
+          break;
+      }
+      if (qk && down) {
+        otherInput = True;
+        QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, qk, (Qt::KeyboardModifiers)mods));
+        QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, qk, (Qt::KeyboardModifiers)mods));
+      }
+    };
+    mgr->poll(nav);
+    return;
+  }
+
   Viewport *vp0 = (Viewport *)viewports.get(0);
   Viewport *vp1 =
       (viewports.length() > 1) ? (Viewport *)viewports.get(1) : NULL;
 
   XevilGamepadManager::KeySink sink0 = [vp0, this](int key, Boolean down) {
+    if (down && paused_input(True)) {
+      return;  // unpausing swallows the press (keyboard parity)
+    }
     vp0->receive_key(key, down);
     if (down) {
       otherInput = True;
@@ -609,6 +695,9 @@ void Ui::poll_gamepad() {
   };
   if (vp1) {
     XevilGamepadManager::KeySink sink1 = [vp1, this](int key, Boolean down) {
+      if (down && paused_input(True)) {
+        return;
+      }
       vp1->receive_key(key, down);
       if (down) {
         otherInput = True;
@@ -682,16 +771,24 @@ void Ui::show_help() {
   view->setReadOnly(True);
   view->setFont(xvars.font);
   view->setPlainText(
-      tr("XEvil - fast-action kill-everything.\n\n"
-         "Player 1 (right side): arrows or numpad to move, Insert to fire,\n"
-         "Home/PageUp change/drop weapon, Delete/End/PageDown use/change/drop\n"
-         "item, Space chat. F1 pauses.\n\n"
+      tr("XEvil - fast-action kill-everything. Press any key or pad\n"
+         "button to jump in; F1 pauses, F11 fullscreen.\n\n"
+         "Fire shoots your weapon - or punches, when unarmed.\n\n"
+         "Player 1 (right side): arrows or numpad to move, Insert or\n"
+         "Enter to fire, Home/PageUp change/drop weapon, Delete/End/PageDown\n"
+         "use/change/drop item, Space chat. F1 pauses.\n\n"
          "Player 2 (left side): L/;/./,/M,K,I,O,P move, A fire, S/D weapons,\n"
          "Z/X/C items, F3 chat.\n\n"
-         "Gamepad: left stick/d-pad moves, RT/A fires, bumpers change/drop\n"
-         "weapon, Y item, Start/Select items, Guide chat.\n\n"
-         "Menus: Game (new/quit), Players (humans/enemies/cooperative),\n"
-         "Style (Kill/Duel/Extended/Training), Options (pause/speed/controls).\n\n"
+         "Gamepad: left stick/d-pad moves, RT or A fires (shoot/punch),\n"
+         "B fires too, LB/RB change/drop weapon, X/Y use items,\n"
+         "Select/Start items, Guide chat. Any button starts the game\n"
+         "and unpauses. In dialogs: A/RT/Start = OK, B/Guide = cancel,\n"
+         "X = space, d-pad = arrows, LB/RB = prev/next field.\n\n"
+         "Menus (top bar, also mirrored to the desktop global menu):\n"
+         "Game (new/quit), Players (humans/enemies/cooperative),\n"
+         "Style (Kill/Duel/Extended/Training), Options (pause/speed/\n"
+         "fullscreen/controls), Help. The hamburger button opens the\n"
+         "same menus in-window.\n\n"
          "Full instructions (incl. network play): "
          "http://www.xevil.com/docs/instructions.html"));
   view->setMinimumSize(64 * xvars.fontSize.width(),

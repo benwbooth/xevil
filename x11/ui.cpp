@@ -506,6 +506,17 @@ void Ui::key_event(int dpyNum,int keycode,Boolean down) {
   }
 }
 
+Boolean Ui::paused_input(Boolean down) {
+  // Any press while paused unpauses (X11 parity with key_event's
+  // swallow-on-press); gamepads route here since they bypass key_event.
+  if (pause && down) {
+    settingsChanges |= UIpause;
+    settings.pause = False;
+    return True;
+  }
+  return False;
+}
+
 
 
 void Ui::del_viewport() {
@@ -607,6 +618,9 @@ void Ui::poll_gamepad() {
       (viewports.length() > 1) ? (Viewport *)viewports.get(1) : NULL;
 
   XevilGamepadManager::KeySink sink0 = [vp0, this](int key, Boolean down) {
+    if (down && paused_input(True)) {
+      return;  // unpausing swallows the press (keyboard parity)
+    }
     vp0->receive_key(key, down);
     if (down) {
       otherInput = True;
@@ -614,6 +628,9 @@ void Ui::poll_gamepad() {
   };
   if (vp1) {
     XevilGamepadManager::KeySink sink1 = [vp1, this](int key, Boolean down) {
+      if (down && paused_input(True)) {
+        return;
+      }
       vp1->receive_key(key, down);
       if (down) {
         otherInput = True;

@@ -71,14 +71,26 @@ SoundRequest::operator=(const SoundRequest& req) {
 
 
 unsigned int SoundNames::lookup(SoundName name) {
-#if X11
-  // Avoid stupid compiler warnings.
-  name = name;
-#endif
 #if WIN32
   if (name >= 0 && name < SOUND_MAX) {
     return names[name];
   }
+#elif defined(XEVIL_SDL_AUDIO)
+  // WAV soundtrack slots stay 0 (never submitted as requests), like
+  // on Windows. Every other registered sound passes the
+  // Locator::submitSoundRequest() filter; the SDL backend resolves
+  // SoundName -> asset file itself, so the value doubles as its own
+  // non-zero resource id.
+  if (name == SOUNDTRACK || name == SOUNDTRACK_LEVELS ||
+      name == SOUNDTRACK_SEAL) {
+    return 0;
+  }
+  if (name > 0 && name < SOUND_MAX) {
+    return (unsigned int)name;
+  }
+#else
+  // Avoid stupid compiler warnings.
+  name = name;
 #endif
   return 0;
 }

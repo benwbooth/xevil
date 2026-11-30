@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <iostream>
 #include <map>
 #include <string>
@@ -277,7 +278,7 @@ void *SoundManager::loadSfx(const char *path) {
   return &s_sfxCache[path];
 }
 
-Boolean SoundManager::playSound(SoundName id, int, int, Boolean loop,
+Boolean SoundManager::playSound(SoundName id, int pan, int vol, Boolean loop,
                                    Boolean) {
   if (!m_soundon)
     return False;
@@ -304,7 +305,33 @@ Boolean SoundManager::playSound(SoundName id, int, int, Boolean loop,
   if (!st) {
     return False;
   }
-  if (!SDL_PutAudioStreamData(st, d->buf, d->len)) {
+  // DirectSound-style levels from Game::play_sounds: vol in hundredths
+  // of dB (0 = full), pan -10000 (left) .. 0 .. +10000 (right).
+  // Apply per-sample so distance attenuation actually works; without
+  // this every shot plays full-scale and the mix clips constantly.
+  float g = vol >= 0 ? 1.0f : powf(10.0f, vol / 2000.0f);
+  if (g < 0.001f) {
+    return True;  // inaudible: count as played, skip the work
+  }
+  float pf = pan < -10000 ? -10000.0f : (pan > 10000 ? 10000.0f : (float)pan);
+  float lg = (10000.0f - pf) / 10000.0f;
+  float rg = (10000.0f + pf) / 10000.0f;
+  if (lg > 1.0f) {
+    lg = 1.0f;
+  }
+  if (rg > 1.0f) {
+    rg = 1.0f;
+  }
+  int frames = d->len / 4;
+  short *tmp = new short[(size_t)frames * 2];
+  const short *src = (const short *)d->buf;
+  for (int i = 0; i < frames; i++) {
+    tmp[2 * i] = (short)(src[2 * i] * g * lg);
+    tmp[2 * i + 1] = (short)(src[2 * i + 1] * g * rg);
+  }
+  Boolean ok = SDL_PutAudioStreamData(st, tmp, d->len) ? True : False;
+  delete[] tmp;
+  if (!ok) {
     return False;
   }
   if (loop) {

@@ -51,9 +51,18 @@ if(XEVIL_OPL3)
     message(FATAL_ERROR "XEVIL_OPL3 requires XEVIL_SDL_AUDIO=ON")
   endif()
   # libADLMIDI installs libADLMIDI.pc; accept lowercase name too.
+  # Fall back to find_path/find_library (the upstream .pc has joined
+  # prefix+libdir paths that pkg-config may reject).
   pkg_check_modules(ADLMIDI libADLMIDI)
   if(NOT ADLMIDI_FOUND)
     pkg_check_modules(ADLMIDI adlmidi)
+  endif()
+  if(NOT ADLMIDI_FOUND)
+    find_path(ADLMIDI_INCLUDE_DIRS adlmidi.h)
+    find_library(ADLMIDI_LIBRARIES NAMES ADLMIDI libADLMIDI)
+    if(ADLMIDI_INCLUDE_DIRS AND ADLMIDI_LIBRARIES)
+      set(ADLMIDI_FOUND True)
+    endif()
   endif()
   if(NOT ADLMIDI_FOUND)
     message(FATAL_ERROR "XEVIL_OPL3=ON but libADLMIDI not found. Install it, set PKG_CONFIG_PATH/CMAKE_PREFIX_PATH, or use -DXEVIL_OPL3=OFF (music will be silent).")
