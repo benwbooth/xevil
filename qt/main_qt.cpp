@@ -33,6 +33,14 @@ private:
 };
 
 int main(int argc, char **argv) {
+  // Prefer native Wayland when a compositor is present; otherwise let
+  // Qt pick (X11/XCB, offscreen, ...). Must precede QApplication.
+  if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+    if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+      qputenv("QT_QPA_PLATFORM", "wayland");
+    }
+  }
+
   QApplication app(argc, argv);
   QApplication::setApplicationName("XEvil");
   QApplication::setOrganizationName("xevil");
