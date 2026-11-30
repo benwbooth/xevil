@@ -543,6 +543,7 @@ void Ui::key_event(int qtKey, unsigned int qtMods, Boolean down) {
     if (!found) {
       // Undocumented pause key feature (X11 parity).
       if (qtKey == Qt::Key_F1) {
+        fprintf(stderr, "xevil: F1 requests pause\n");
         settingsChanges |= UIpause;
         settings.pause = True;
       }
@@ -755,6 +756,14 @@ void Ui::poll_gamepad() {
     if (down && paused_input(True)) {
       return;  // unpausing swallows the press (keyboard parity)
     }
+    if (key == 14 && down) {
+      // START toggles pause (modern convention). Still raises otherInput
+      // so START on the demo/game-over screens starts a game; the pause
+      // half is dropped there by Game::ui_settings_check.
+      menu_toggle_pause(True);
+      otherInput = True;
+      return;
+    }
     vp0->receive_key(key, down);
     if (down) {
       otherInput = True;
@@ -763,6 +772,11 @@ void Ui::poll_gamepad() {
   if (vp1) {
     XevilGamepadManager::KeySink sink1 = [vp1, this](int key, Boolean down) {
       if (down && paused_input(True)) {
+        return;
+      }
+      if (key == 14 && down) {
+        menu_toggle_pause(True);
+        otherInput = True;
         return;
       }
       vp1->receive_key(key, down);

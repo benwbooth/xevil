@@ -24,6 +24,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <cstdio>
+
 #include <functional>
 #include <strstream>
 
@@ -631,6 +633,9 @@ void Viewport::process_key_event(int qtKey, unsigned int qtMods,
                                  Boolean down) {
   if (chatEdit->isVisible()) {
     return;  // Chat field consumes keys.
+  }
+  if (qtKey == Qt::Key_F1) {
+    fprintf(stderr, "xevil: viewport got F1 down=%d\n", (int)down);
   }
   if (qtKey == Qt::Key_F11 && down) {
     toggle_fullscreen();

@@ -1496,8 +1496,16 @@ void Game::ui_settings_check(RestartEnd &restartEnd) {
     }
     
     if (mask & UIpause) {
-	    pause = settings.pause;
-	    ui->set_pause(pause);
+      // START/pad-pause shares its button with demo/game-over start: never
+      // let it freeze those screens (other_input starts/restarts there).
+      if (state == demoOn || state == demoExtra || state == gameOver) {
+        fprintf(stderr, "xevil: pause request dropped on attract screen\n");
+      }
+      else {
+        pause = settings.pause;
+        ui->set_pause(pause);
+        fprintf(stderr, "xevil: pause %s\n", pause ? "on" : "off");
+      }
     }
     
     if (mask & UIstyle) {
