@@ -9,10 +9,13 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFontMetrics>
+#include <QGridLayout>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QToolBar>
@@ -47,6 +50,61 @@ protected:
   }
 };
 
+// HudWidget: native status/message widgets below the arena (desktop
+// theme applies automatically). Mirrors the X11 status panels.
+class HudWidget : public QWidget {
+public:
+  explicit HudWidget(QWidget *parent = nullptr) : QWidget(parent) {
+    QGridLayout *g = new QGridLayout(this);
+    g->setContentsMargins(6, 2, 6, 2);
+    g->setHorizontalSpacing(12);
+    g->setVerticalSpacing(0);
+    int r = 0;
+    name = new QLabel(this);
+    klass = new QLabel(this);
+    g->addWidget(name, r, 0);
+    g->addWidget(klass, r, 1);
+    r++;
+    health = new QLabel(this);
+    mass = new QLabel(this);
+    g->addWidget(health, r, 0);
+    g->addWidget(mass, r, 1);
+    r++;
+    weapon = new QLabel(this);
+    item = new QLabel(this);
+    g->addWidget(weapon, r, 0);
+    g->addWidget(item, r, 1);
+    r++;
+    lives = new QLabel(this);
+    kills = new QLabel(this);
+    g->addWidget(lives, r, 0);
+    g->addWidget(kills, r, 1);
+    r++;
+    humans = new QLabel(this);
+    enemies = new QLabel(this);
+    g->addWidget(humans, r, 0);
+    g->addWidget(enemies, r, 1);
+    r++;
+    level = new QLabel(this);
+    level->setWordWrap(True);
+    g->addWidget(level, r, 0, 1, 2);
+    r++;
+    msg1 = new QLabel(this);
+    msg1->setWordWrap(True);
+    g->addWidget(msg1, r, 0, 1, 2);
+    r++;
+    msg2 = new QLabel(this);
+    msg2->setWordWrap(True);
+    g->addWidget(msg2, r, 0, 1, 2);
+    g->setColumnStretch(0, 1);
+    g->setColumnStretch(1, 1);
+  }
+
+  QLabel *name, *klass, *health, *mass;
+  QLabel *weapon, *item, *lives, *kills;
+  QLabel *humans, *enemies, *level, *msg1, *msg2;
+};
+
 // ArenaWidget: thin paint shell around Viewport::draw_canvas.
 // (Defined early: the Viewport constructor sizes it.)
 class Viewport::ArenaWidget : public QWidget {
@@ -54,10 +112,8 @@ public:
   explicit ArenaWidget(Viewport *v) : QWidget(v), vp(v) {}
 
   QSize sizeHint() const override {
-    // Ideal size: arena 1:1 plus HUD text block in the system font.
-    QFontMetrics fm(QApplication::font());
-    int lineH = fm.lineSpacing();
-    return QSize(vp->arenaWidth, vp->arenaHeight + 8 * lineH + 8);
+    // Ideal size: arena 1:1 (HUD sizes itself from its layout).
+    return QSize(vp->arenaWidth, vp->arenaHeight);
   }
 
 protected:
@@ -151,10 +207,11 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
   arenaImage.fill(Qt::black);
 
   arenaWidget = new ArenaWidget(this);
-  // Resizable window: the canvas scales the arena to fit. Minimum
-  // keeps menus usable; ideal size fits the arena 1:1 plus HUD text.
-  arenaWidget->setMinimumSize(320, 240);
+  arenaWidget->setMinimumSize(320, 200);
   arenaWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  hudWidget = new HudWidget(this);
+  hudWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  hudDirty = True;
 
   chatEdit = new ChatEdit(this);
   chatEdit->hide();
@@ -173,7 +230,8 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
   QVBoxLayout *layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
-  layout->addWidget(arenaWidget);
+  layout->addWidget(arenaWidget, /*stretch=*/1);
+  layout->addWidget(hudWidget, /*stretch=*/0);
   layout->addWidget(chatEdit);
   topLayout = layout;
   setFocusPolicy(Qt::StrongFocus);
@@ -289,20 +347,8 @@ void Viewport::toggle_fullscreen() {
   }
 }
 
-void Viewport::setup_menus() {
-  // Toolbar menus (QToolBar + QMenu popups, styled by the desktop
-  // theme). A QMenuBar crashes some Qt platform plugins.
-  QToolBar *bar = new QToolBar(this);
-  bar->setMovable(False);
-  bar->setFloatable(False);
-  topLayout->insertWidget(0, bar);
-
-  struct TopMenu {
-    const char *label;
-    QMenu *menu;
-  };
-  QList<TopMenu> tops;
-
+QList<QtTopMenu> Viewport::build_menus() {
+  QList<QtTopMenu> tops;
   QMenu *gameMenu = new QMenu(tr("&Game"), this);
   QAction *newGame = gameMenu->addAction(tr("&New Game"));
   connect(newGame, &QAction::triggered, [this]() { ui->menu_new_game(); });
@@ -382,22 +428,46 @@ void Viewport::setup_menus() {
   QAction *help = helpMenu->addAction(tr("&Help..."));
   connect(help, &QAction::triggered, [this]() { ui->show_help(); });
   tops.append({QT_TR_NOOP("&Help"), helpMenu});
+  return tops;
+}
 
+void Viewport::setup_menus() {
+  // Real menubar on real platforms: standard dropdown behavior and
+  // global-menu export (Hearth/arbor read the KDE appmenu protocol).
+  // Button strip fallback where QMenuBar crashes (offscreen/minimal,
+  // used for headless testing).
+  QString platform = QApplication::platformName();
+  if (platform == "offscreen" || platform == "minimal") {
+    setup_menus_fallback();
+  } else {
+    setup_menus_native();
+  }
+}
+
+void Viewport::setup_menus_native() {
+  QMenuBar *bar = new QMenuBar(this);
+  topLayout->insertWidget(0, bar);
+  QList<QtTopMenu> tops = build_menus();
+  for (int i = 0; i < tops.size(); i++) {
+    bar->addMenu(tops[i].menu);
+  }
+}
+
+void Viewport::setup_menus_fallback() {
+  QToolBar *bar = new QToolBar(this);
+  bar->setMovable(False);
+  bar->setFloatable(False);
+  topLayout->insertWidget(0, bar);
+  QList<QtTopMenu> tops = build_menus();
   for (int i = 0; i < tops.size(); i++) {
     QAction *a = bar->addAction(tr(tops[i].label));
     a->setMenu(tops[i].menu);
-    if (QToolButton *b =
-            qobject_cast<QToolButton *>(bar->widgetForAction(a))) {
+    if (QToolButton *b = qobject_cast<QToolButton *>(bar->widgetForAction(a))) {
       b->setPopupMode(QToolButton::InstantPopup);
       b->setFocusPolicy(Qt::NoFocus);
     }
   }
 }
-
-// ---------------------------------------------------------------------------
-// Setters.
-// ---------------------------------------------------------------------------
-
 void Viewport::set_menu_humans_num(int) {}
 void Viewport::set_menu_enemies_num(int) {}
 
@@ -419,6 +489,7 @@ void Viewport::set_humans_playing(int val) {
   }
   humansText = Utils::strdup(msg.str());
   delete msg.str();
+  hudDirty = True;
 }
 
 void Viewport::set_enemies_playing(int val) {
@@ -431,11 +502,14 @@ void Viewport::set_enemies_playing(int val) {
   }
   enemiesText = Utils::strdup(msg.str());
   delete msg.str();
+  hudDirty = True;
 }
+
 
 void Viewport::set_level(const char *val) {
   Utils::freeif(levelText);
   levelText = Utils::strdup(val ? val : "");
+  hudDirty = True;
 }
 
 void Viewport::set_input(UIinput inpt) {
@@ -446,6 +520,7 @@ void Viewport::set_input(UIinput inpt) {
 void Viewport::set_message(const char *message) {
   Utils::freeif(messageText);
   messageText = Utils::strdup(message ? message : "");
+  hudDirty = True;
 }
 
 void Viewport::set_arena_message(const char *msg, Quanta time) {
@@ -662,6 +737,7 @@ void Viewport::update_statuses() {
   }
 
   const IntelStatus *status = intel->get_intel_status();
+  hudDirty = True;
 
   Utils::freeif(stName);
   stName = Utils::strdup(status->name);
@@ -755,6 +831,35 @@ void Viewport::update_statuses() {
   }
 }
 
+void Viewport::refresh_hud() {
+  hudWidget->name->setText(stName);
+  hudWidget->klass->setText(stClass);
+  hudWidget->health->setText(stHealth);
+  hudWidget->mass->setText(stMass);
+  hudWidget->weapon->setText(stWeapon);
+  if (weaponColor == xvars.green) {
+    QPalette pal = hudWidget->weapon->palette();
+    pal.setColor(QPalette::WindowText, pal.link().color());
+    hudWidget->weapon->setPalette(pal);
+  } else {
+    QColor dim = palette().windowText().color();
+    dim.setAlpha(140);
+    QPalette pal = hudWidget->weapon->palette();
+    pal.setColor(QPalette::WindowText, dim);
+    hudWidget->weapon->setPalette(pal);
+  }
+  hudWidget->item->setText(stItem);
+  hudWidget->lives->setText(stLives);
+  hudWidget->kills->setText(stKills);
+  hudWidget->humans->setText(humansText);
+  hudWidget->enemies->setText(enemiesText);
+  hudWidget->level->setText(levelText);
+  QStringList lines =
+      QString::fromUtf8(messageText ? messageText : "").split(QLatin1Char('\n'));
+  hudWidget->msg1->setText(lines.value(0));
+  hudWidget->msg2->setText(lines.value(1));
+}
+
 void Viewport::follow_intel() {
   if (intel) {
     // Only follow if playing.
@@ -797,6 +902,10 @@ void Viewport::pre_clock() {
   follow_intel();
 
   render_arena();
+  if (hudDirty) {
+    refresh_hud();
+    hudDirty = False;
+  }
 
   arenaMessageTimer.clock();
 
@@ -846,11 +955,9 @@ void Viewport::render_arena() {
 }
 
 QRect Viewport::arena_dest_rect(const QSize &avail) const {
-  // Fit the arena into the space above the HUD text, keeping aspect.
-  QFontMetrics fm(QApplication::font());
-  int textH = 8 * fm.lineSpacing() + 8;
+  // Fit the arena into the canvas, keeping aspect ratio.
   int w = avail.width();
-  int h = avail.height() - textH;
+  int h = avail.height();
   if (w < 1) {
     w = 1;
   }
@@ -871,9 +978,16 @@ void Viewport::draw_canvas(QPainter &p) {
   if (avail.width() < 1 || avail.height() < 1) {
     return;
   }
+  // Center the arena in the available space (no dead band at the bottom).
+  QRect dest = arena_dest_rect(avail);
+  int yOff = (avail.height() - dest.height()) / 2;
+  if (yOff < 0) {
+    yOff = 0;
+  }
+  dest.translate(0, yOff);
+  p.fillRect(QRect(QPoint(0, 0), avail), palette().window());
 
   if (cleared || paused) {
-    p.fillRect(QRect(QPoint(0, 0), avail), palette().window());
     if (paused) {
       p.setPen(palette().windowText().color());
       QFont big = QApplication::font();
@@ -892,7 +1006,7 @@ void Viewport::draw_canvas(QPainter &p) {
     p.fillRect(QRect(QPoint(0, 0), avail), Qt::black);
     p.setPen(xvars.red);
     p.setFont(font);
-    int y = xvars.fontSize.height();
+    int y = yOff + xvars.fontSize.height();
     p.drawText(xvars.fontSize.width(), y, tr("Enter level of difficulty:"));
     y += lineH;
     for (int n = 0; n < DIFFICULTY_LEVELS_NUM; n++) {
@@ -911,67 +1025,9 @@ void Viewport::draw_canvas(QPainter &p) {
     return;
   }
 
-  // Arena, scaled to fit while keeping aspect ratio.
-  QRect dest = arena_dest_rect(avail);
+  // Arena.
   p.drawImage(dest, arenaImage);
 
-  // Status block below the arena, in desktop theme colors.
-  QPalette pal = palette();
-  QFont hudFont = QApplication::font();
-  QFontMetrics fm(hudFont);
-  int lineH = fm.lineSpacing();
-  int charW = fm.horizontalAdvance(QLatin1Char('M'));
-  int textTop = dest.bottom() + 1;
-  p.fillRect(0, textTop, avail.width(), avail.height() - textTop,
-             pal.window());
-  // Separator line between arena and HUD.
-  p.fillRect(0, textTop, avail.width(), 1, pal.mid());
-
-  int col2 = dest.left() + dest.width() / 2;
-  p.setFont(hudFont);
-  int y = textTop + 2;
-
-  p.setPen(pal.windowText().color());
-  p.drawText(charW, y + lineH, stName);
-  p.drawText(col2 + charW, y + lineH, stClass);
-  y += lineH;
-  p.drawText(charW, y + lineH, stHealth);
-  p.drawText(col2 + charW, y + lineH, stMass);
-  y += lineH;
-  // Weapon line: theme link color when ready, dimmed otherwise.
-  if (weaponColor == xvars.green) {
-    p.setPen(pal.link().color());
-  } else {
-    QColor dim = pal.windowText().color();
-    dim.setAlpha(140);
-    p.setPen(dim);
-  }
-  QString wStr = fm.elidedText(stWeapon, Qt::ElideRight, col2 - 2 * charW);
-  p.drawText(charW, y + lineH, wStr);
-  p.setPen(pal.windowText().color());
-  p.drawText(col2 + charW, y + lineH, stItem);
-  y += lineH;
-  p.drawText(charW, y + lineH, stLives);
-  p.drawText(col2 + charW, y + lineH, stKills);
-  y += lineH;
-
-  p.drawText(charW, y + lineH, humansText);
-  p.drawText(col2 + charW, y + lineH, enemiesText);
-  y += lineH;
-  p.drawText(charW, y + lineH, levelText);
-  y += lineH;
-  // Two-line message bar.
-  p.drawText(charW, y + lineH,
-             QString::fromUtf8(messageText ? messageText : "")
-                 .split(QLatin1Char('\n'))
-                 .value(0));
-  y += lineH;
-  if (y + lineH <= avail.height()) {
-    p.drawText(charW, y + lineH,
-               QString::fromUtf8(messageText ? messageText : "")
-                   .split(QLatin1Char('\n'))
-                   .value(1));
-  }
   // Centered arena message.
   if (arenaMessage) {
     p.setPen(xvars.arenaTextColor);

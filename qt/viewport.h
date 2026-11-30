@@ -19,7 +19,13 @@
 
 class QMouseEvent;
 class QCloseEvent;
+class QMenu;
 class QVBoxLayout;
+
+struct QtTopMenu {
+  const char *label;
+  QMenu *menu;
+};
 
 // KeyState handles XEvil virtual keys, i.e. 0 <= key < UI_KEYS_MAX
 class KeyState : public IKeyState {
@@ -67,6 +73,7 @@ typedef Ui *UiP;
 
 class Viewport;
 class ChatEdit;
+class HudWidget;
 
 // Viewport window for one player. Canvas rendering, in-window menus.
 // Plain QWidget top level (not QMainWindow): avoids native platform menu
@@ -83,7 +90,9 @@ public:
   virtual ~Viewport();
 
   void setup_menus();
-  /* EFFECTS: Build the native menu bar (Game/Players/Style/Help). */
+  /* EFFECTS: Build menus: native QMenuBar on real platforms (standard
+     dropdowns + global-menu export), button strip where QMenuBar
+     crashes (offscreen/minimal). */
 
   IntelP get_intel() { return intel; }
 
@@ -171,9 +180,15 @@ private:
   /* EFFECTS: Re-render the world + objects + ticks + arena message
      into the arena image. */
 
+  QList<QtTopMenu> build_menus();
+  void setup_menus_native();
+  void setup_menus_fallback();
+
+  void refresh_hud();
+  /* EFFECTS: Push status/message strings into the HUD widgets. */
+
   QRect arena_dest_rect(const QSize &avail) const;
-  /* EFFECTS: Arena rect fitted into avail above the HUD text block,
-     keeping aspect ratio. */
+  /* EFFECTS: Arena rect fitted into avail, keeping aspect ratio. */
 
   void follow_intel();
   void update_statuses();
@@ -236,7 +251,9 @@ private:
 
   ArenaWidget *arenaWidget;
   ChatEdit *chatEdit;
+  HudWidget *hudWidget;
   QVBoxLayout *topLayout;
+  Boolean hudDirty;
 
   void toggle_fullscreen();
   /* EFFECTS: Toggle between fullscreen and windowed for this viewport. */
