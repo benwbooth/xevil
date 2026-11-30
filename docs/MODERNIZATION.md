@@ -102,15 +102,16 @@ Nix: `nix run ~/src/xevil-nix#xevil-qt -- --help` (native Wayland),
 ## Gamepad default map
 
 - Left stick / D-pad: movement (`IT_R..IT_UP_R`, `IT_CENTER` idle).
-- Twin-stick fire: right stick fires in its direction; X/Y/B/A fire
-  left/up/right/down (combos give diagonals). Implemented as
-  direction keys + `IT_WEAPON_CENTER`, so `KeyDispatcher` produces
-  `IT_WEAPON_<dir>` shots — the same as keyboard fire+direction.
-  RT fires in the facing/last direction (no aim). Fire shoots your
-  weapon, and punches with empty hands (same attack command).
-- LT: `IT_ITEM_USE`. LB / RB: `IT_WEAPON_CHANGE` / `IT_WEAPON_DROP`.
-- X / Y: `IT_ITEM_USE`. BACK: item change. START: drop item.
-- Guide: `IT_CHAT` (chat box). Menus: hamburger button top-left, F1 pauses.
+- Twin-stick fire: right stick fires in its direction; RT fires in
+  the facing/last direction. Implemented as direction keys plus
+  `IT_WEAPON_CENTER`, so `KeyDispatcher` produces `IT_WEAPON_<dir>`
+  shots — 8 directions, the same as keyboard fire+direction. Fire
+  shoots your weapon, and punches with empty hands.
+- Face-button inventory: A uses items, X changes items, B drops
+  items, Y changes weapons (Halo-style). Duplicates: LT uses items,
+  LB/RB change/drop weapons, BACK changes items.
+- START: system button (pause/dialog-OK on Qt via a separate sink).
+- Guide: `IT_CHAT` (chat box). Menus: hamburger button top-left, F1 or START pauses.
 - Any pad button starts the game from the attract demo and unpauses.
 - Injected via `receive_key(key,down)`, preserving `KeyDispatcher`.
 

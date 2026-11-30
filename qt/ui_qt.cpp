@@ -407,8 +407,8 @@ void Ui::prompt_confirm() { change_difficulty(promptSelection); }
 
 Boolean Ui::prompt_handle(int key, Boolean down) {
   // Gamepad virtual keys while the difficulty prompt is up.
-  // Any fire control (face buttons/right stick/RT) confirms via
-  // IT_WEAPON_CENTER; d-pad/left stick moves the selection.
+  // Fire (right stick/RT) confirms via IT_WEAPON_CENTER; left
+  // stick/d-pad moves the selection.
   if (!down) {
     return True;
   }
@@ -710,12 +710,11 @@ void Ui::poll_gamepad() {
           }
           qk = Qt::Key_Up;
           break;
-        case 9:   // fire (face buttons/right stick/RT): activate
-        case 14:  // START: activate default button
+        case 9:   // fire (right stick/RT): activate default button
           tgt = dialogTarget;
           qk = Qt::Key_Return;
           break;
-        case 12:  // X: space (toggles checkboxes)
+        case 12:  // use-item button (A/LT): space (toggles checkboxes)
           qk = Qt::Key_Space;
           break;
         case 13:  // BACK
@@ -740,7 +739,16 @@ void Ui::poll_gamepad() {
       }
     };
     // Both pads drive dialogs (pad indices shift as devices come and go).
-    mgr->poll(nav, nav);
+    // START arrives on sysNav (activate); item-drop B stays on nav.
+    XevilGamepadManager::KeySink sysNav = [dialogTarget,
+                                           this](int key, Boolean down) {
+      if (key == 14 && down) {
+        otherInput = True;
+        QApplication::postEvent(dialogTarget, new QKeyEvent(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier));
+        QApplication::postEvent(dialogTarget, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier));
+      }
+    };
+    mgr->poll(nav, nav, sysNav);
     return;
   }
 
@@ -756,14 +764,6 @@ void Ui::poll_gamepad() {
     if (down && paused_input(True)) {
       return;  // unpausing swallows the press (keyboard parity)
     }
-    if (key == 14 && down) {
-      // START toggles pause (modern convention). Still raises otherInput
-      // so START on the demo/game-over screens starts a game; the pause
-      // half is dropped there by Game::ui_settings_check.
-      menu_toggle_pause(True);
-      otherInput = True;
-      return;
-    }
     vp0->receive_key(key, down);
     if (down) {
       otherInput = True;
@@ -774,19 +774,35 @@ void Ui::poll_gamepad() {
       if (down && paused_input(True)) {
         return;
       }
-      if (key == 14 && down) {
-        menu_toggle_pause(True);
-        otherInput = True;
-        return;
-      }
       vp1->receive_key(key, down);
       if (down) {
         otherInput = True;
       }
     };
-    mgr->poll(sink0, sink1);
+    // START arrives on sysPause (pause toggle), never as item-drop here.
+    XevilGamepadManager::KeySink sysPause = [this](int key, Boolean down) {
+      if (down && paused_input(True)) {
+        return;  // unpausing swallows the press
+      }
+      if (key == 14 && down) {
+        // Still raises otherInput so START on demo/game-over screens
+        // starts a game; Game drops the pause half there.
+        menu_toggle_pause(True);
+        otherInput = True;
+      }
+    };
+    mgr->poll(sink0, sink1, sysPause);
   } else {
-    mgr->poll(sink0);
+    XevilGamepadManager::KeySink sysPause = [this](int key, Boolean down) {
+      if (down && paused_input(True)) {
+        return;
+      }
+      if (key == 14 && down) {
+        menu_toggle_pause(True);
+        otherInput = True;
+      }
+    };
+    mgr->poll(sink0, XevilGamepadManager::KeySink(), sysPause);
   }
 }
 #endif
@@ -860,12 +876,12 @@ void Ui::show_help() {
          "use/change/drop item, Space chat. F1 pauses.\n\n"
          "Player 2 (left side): L/;/./,/M,K,I,O,P move, A fire, S/D weapons,\n"
          "Z/X/C items, F3 chat.\n\n"
-         "Gamepad (twin-stick): left stick/d-pad moves, right stick\n"
-         "fires in its direction, X/Y/B/A fire left/up/right/down,\n"
-         "RT fires (facing), LT uses items, LB/RB change/drop weapon,\n"
-         "BACK/START items, GUIDE chat. Any button starts the game\n"
-         "and unpauses. In dialogs: fire buttons/START = OK, B/GUIDE =\n"
-         "cancel, LT = space, d-pad = arrows, LB/RB = prev/next field.\n\n"
+         "Gamepad: left stick/d-pad moves, right stick fires in its\n"
+         "direction, RT fires (facing). A uses items, X changes items,\n"
+         "B drops items, Y/LB change weapons, RB drops weapons,\n"
+         "BACK changes items, START pauses, GUIDE chats. Any button\n"
+         "starts the game and unpauses. In dialogs: fire/START = OK,\n"
+         "B/GUIDE = cancel, A = space, d-pad = arrows, LB/RB = tab.\n\n"
          "Menus (top bar, also mirrored to the desktop global menu):\n"
          "Game (new/quit), Players (humans/enemies/cooperative),\n"
          "Style (Kill/Duel/Extended/Training), Options (pause/speed/\n"
@@ -911,6 +927,50 @@ void Ui::show_controls() {
   }
   table->resizeColumnsToContents();
   layout->addWidget(table);
+
+  // Gamepad mapping reference (read-only): the pad is fixed-map,
+  // unlike the rebindable keyboard above.
+  QLabel *padTitle = new QLabel(tr("Gamepad"), &dlg);
+  QFont bold = padTitle->font();
+  bold.setBold(True);
+  padTitle->setFont(bold);
+  layout->addWidget(padTitle);
+  static const char *padRows[][2] = {
+      {"Left stick / D-pad", "Move"},
+      {"Right stick", "Aim + fire"},
+      {"RT", "Fire (facing)"},
+      {"A", "Use item"},
+      {"X", "Change item"},
+      {"B", "Drop item"},
+      {"Y", "Change weapon"},
+      {"LB / RB", "Change / drop weapon"},
+      {"LT", "Use item"},
+      {"BACK", "Change item"},
+      {"START", "Pause"},
+      {"GUIDE", "Chat"},
+  };
+  const int padRowCount = sizeof(padRows) / sizeof(padRows[0]);
+  QTableWidget *padTable = new QTableWidget(padRowCount, 2, &dlg);
+  padTable->setHorizontalHeaderLabels(
+      QStringList() << tr("Pad input") << tr("Action"));
+  padTable->verticalHeader()->setVisible(False);
+  padTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  padTable->setSelectionMode(QAbstractItemView::NoSelection);
+  for (int r = 0; r < padRowCount; r++) {
+    QTableWidgetItem *in = new QTableWidgetItem(tr(padRows[r][0]));
+    in->setFlags(in->flags() & ~Qt::ItemIsSelectable);
+    padTable->setItem(r, 0, in);
+    QTableWidgetItem *act = new QTableWidgetItem(tr(padRows[r][1]));
+    act->setFlags(act->flags() & ~Qt::ItemIsSelectable);
+    padTable->setItem(r, 1, act);
+  }
+  padTable->resizeColumnsToContents();
+  // Fit without scrolling: show all rows.
+  padTable->setMinimumHeight(
+      padTable->horizontalHeader()->height() +
+      padRowCount * padTable->rowHeight(0));
+  padTable->setMaximumHeight(padTable->minimumHeight());
+  layout->addWidget(padTable);
 
   QLabel *hint = new QLabel(
       tr("Select a binding cell, then press a key to rebind. Esc cancels."),

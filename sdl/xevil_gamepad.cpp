@@ -14,6 +14,7 @@ XevilGamepadManager::XevilGamepadManager() : m_num(0) {
   m_pads[0] = m_pads[1] = 0;
   m_padIds[0] = m_padIds[1] = 0;
   memset(m_prevDown, 0, sizeof(m_prevDown));
+  m_prevSys[0] = m_prevSys[1] = false;
 }
 
 XevilGamepadManager::~XevilGamepadManager() {
@@ -92,6 +93,7 @@ void XevilGamepadManager::rescan() {
   m_padIds[1] = newIds[1];
   if (found != m_num) {
     memset(m_prevDown, 0, sizeof(m_prevDown));
+    m_prevSys[0] = m_prevSys[1] = false;
   }
   m_num = found;
 }
@@ -144,7 +146,7 @@ static void emitDirWeapon(XevilGamepadManager::KeySink sink, bool *prev,
 }
 
 void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
-                               int thresh) {
+                               const KeySink &sysSink, int thresh) {
   SDL_UpdateGamepads();
   // Pump OS events so udev/hotplug arrivals refresh SDL's device list.
   // Flush the queue afterwards: we poll state directly and never
@@ -212,10 +214,9 @@ void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
     else if (btn(c, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
       dy = 1;
 
-    // Twin-stick aim: right stick, else ABXY face buttons as a second
-    // stick (X=left, Y=up, B=right, A=down; combos give diagonals).
-    // While aiming, direction slots + fire modifier are asserted and
-    // KeyDispatcher turns them into IT_WEAPON_<dir> shots.
+    // Twin-stick aim: right stick only. Face buttons are inventory
+    // (see below); right stick asserts direction + fire and KeyDispatcher
+    // turns them into IT_WEAPON_<dir> shots.
     int adx = 0, ady = 0;
     bool aim = false;
     Sint16 rx = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHTX);
@@ -234,20 +235,6 @@ void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
       ady = 1;
       aim = true;
     }
-    if (btn(c, SDL_GAMEPAD_BUTTON_WEST)) {
-      adx = -1;
-      aim = true;
-    } else if (btn(c, SDL_GAMEPAD_BUTTON_EAST)) {
-      adx = 1;
-      aim = true;
-    }
-    if (btn(c, SDL_GAMEPAD_BUTTON_NORTH)) {
-      ady = -1;
-      aim = true;
-    } else if (btn(c, SDL_GAMEPAD_BUTTON_SOUTH)) {
-      ady = 1;
-      aim = true;
-    }
     // Right trigger fires in the facing/last direction (no aim).
     bool rtFire =
         SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000;
@@ -257,34 +244,48 @@ void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
       emitDirWeapon(out, prev, dx, dy, rtFire);
     }
 
-    // Weapon/item/misc buttons. Index matches coord.h order.
-    // (Fire/aim handled above; LT took over item-use from X/Y.)
-    struct Map {
-      SDL_GamepadButton sdl;
+    // Face-button inventory (A use / X change / B drop items,
+    // Y change weapon) plus bumpers/triggers/BACK. Each vkey is
+    // evaluated ONCE per poll from the OR of its sources: sequential
+    // per-source edge emits would fight each other while held.
+    struct VKeySrc {
       int vkey;
+      bool want;
     };
-    static const Map maps[] = {
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 10},  // IT_WEAPON_CHANGE
-        {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 11}, // IT_WEAPON_DROP
-        {SDL_GAMEPAD_BUTTON_BACK, 13},           // IT_ITEM_CHANGE
-        {SDL_GAMEPAD_BUTTON_START, 14},          // IT_ITEM_DROP
-        {SDL_GAMEPAD_BUTTON_GUIDE, 15},          // IT_CHAT
+    bool ltDown =
+        SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
+    bool startWant = btn(c, SDL_GAMEPAD_BUTTON_START);
+    VKeySrc srcs[] = {
+        {10, (bool)(btn(c, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) ||
+                    btn(c, SDL_GAMEPAD_BUTTON_NORTH))},  // weapon change
+        {11, (bool)btn(c, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},  // drop
+        {12, (bool)(btn(c, SDL_GAMEPAD_BUTTON_SOUTH) || ltDown)},  // use
+        {13, (bool)(btn(c, SDL_GAMEPAD_BUTTON_WEST) ||
+                    btn(c, SDL_GAMEPAD_BUTTON_BACK))},  // change item
+        {15, (bool)btn(c, SDL_GAMEPAD_BUTTON_GUIDE)},   // chat
     };
-    for (size_t i = 0; i < sizeof(maps) / sizeof(maps[0]); i++) {
-      bool want = btn(c, maps[i].sdl);
-      if (want != prev[maps[i].vkey]) {
-        prev[maps[i].vkey] = want;
-        out(maps[i].vkey, want);
+    for (size_t i = 0; i < sizeof(srcs) / sizeof(srcs[0]); i++) {
+      if (srcs[i].want != prev[srcs[i].vkey]) {
+        prev[srcs[i].vkey] = srcs[i].want;
+        out(srcs[i].vkey, srcs[i].want);
       }
     }
-    // Left trigger: use item (vkey 12).
-    {
-      bool want =
-          SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000;
-      if (want != prev[12]) {
-        prev[12] = want;
-        out(12, want);
+    // B drops items (vkey 14); START is a system button. Qt routes it
+    // to pause/dialogs via sysSink; legacy path (empty sysSink) keeps
+    // it as item-drop on the pad sink, OR-ed with B.
+    bool bWant = btn(c, SDL_GAMEPAD_BUTTON_EAST);
+    if (sysSink) {
+      if (bWant != prev[14]) {
+        prev[14] = bWant;
+        out(14, bWant);
       }
+      if (startWant != m_prevSys[p]) {
+        m_prevSys[p] = startWant;
+        sysSink(14, startWant);
+      }
+    } else if ((startWant || bWant) != prev[14]) {
+      prev[14] = startWant || bWant;
+      out(14, prev[14]);
     }
   }
 }
