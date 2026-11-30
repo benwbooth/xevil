@@ -1136,6 +1136,7 @@ void Game::pre_clock() {
       (state == demoOn || state == demoExtra) &&
       ui && ui->other_input()) {
 #if defined(QT_BACKEND)
+    fprintf(stderr, "xevil: input starts new game from demo\n");
     new_game();
 #else
     if (state == demoOn) {
