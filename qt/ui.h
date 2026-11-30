@@ -140,6 +140,7 @@ public:
 
   virtual void key_event(int qtKey, unsigned int qtMods, Boolean down);
   Boolean paused_input(Boolean down);
+  Boolean paused_now() const { return pause; }
   /* EFFECTS: Swallow keys while paused (unpauses on any press). */
 
   int add_viewport();

@@ -19,6 +19,7 @@
 
 class QMouseEvent;
 class QCloseEvent;
+class QResizeEvent;
 class QMenu;
 class QVBoxLayout;
 
@@ -171,6 +172,7 @@ protected:
   void keyReleaseEvent(QKeyEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
 
 private:
   class ArenaWidget;
@@ -183,6 +185,9 @@ private:
   QList<QtTopMenu> build_menus();
   void setup_menus_native();
   void setup_menus_fallback();
+  void setup_burger_menu();
+  /* EFFECTS: Always-visible in-window menu button (the native menubar
+     is hidden when a desktop like Hearth shows it globally). */
 
   void refresh_hud();
   /* EFFECTS: Push status/message strings into the HUD widgets. */
@@ -254,6 +259,9 @@ private:
   HudWidget *hudWidget;
   QVBoxLayout *topLayout;
   Boolean hudDirty;
+  QMenu *burgerMenu;
+  QAction *burgerPauseAction;
+  Boolean adjustingSize;
 
   void toggle_fullscreen();
   /* EFFECTS: Toggle between fullscreen and windowed for this viewport. */

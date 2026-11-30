@@ -18,6 +18,7 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QResizeEvent>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -184,7 +185,10 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
       roleType(rType),
       diffCallback(diffCB),
       styleInfo(styleInfo),
-      keyObserver(keyObserver) {
+      keyObserver(keyObserver),
+      burgerMenu(NULL),
+      burgerPauseAction(NULL),
+      adjustingSize(False) {
   keyState = new KeyState();
   keyDispatcher = new KeyDispatcher();
   assert(keyState && keyDispatcher);
@@ -431,6 +435,53 @@ QList<QtTopMenu> Viewport::build_menus() {
   return tops;
 }
 
+void Viewport::setup_burger_menu() {
+  // Always-visible in-window menu: the native QMenuBar is hidden by
+  // desktops that show it globally (e.g. Hearth), so the window would
+  // otherwise have no menu at all.
+  burgerMenu = new QMenu(this);
+  QAction *newGame = burgerMenu->addAction(tr("&New Game"));
+  connect(newGame, &QAction::triggered, [this]() { ui->menu_new_game(); });
+  burgerPauseAction = burgerMenu->addAction(tr("&Pause"));
+  connect(burgerPauseAction, &QAction::triggered, [this]() {
+    ui->menu_toggle_pause(!ui->paused_now());
+  });
+  QMenu *styleMenu = burgerMenu->addMenu(tr("&Style"));
+  struct StyleChoice {
+    const char *label;
+    GameStyleType type;
+  };
+  static const StyleChoice styles[] = {
+      {"Kill", KILL}, {"Duel", DUEL}, {"Extended", EXTENDED}, {"Training", TRAINING},
+  };
+  for (unsigned i = 0; i < sizeof(styles) / sizeof(styles[0]); i++) {
+    QAction *a = styleMenu->addAction(tr(styles[i].label));
+    connect(a, &QAction::triggered, [this, i]() {
+      ui->menu_set_style(styles[i].type);
+    });
+  }
+  QAction *controls = burgerMenu->addAction(tr("&Controls..."));
+  connect(controls, &QAction::triggered, [this]() { ui->show_controls(); });
+  QAction *help = burgerMenu->addAction(tr("&Help..."));
+  connect(help, &QAction::triggered, [this]() { ui->show_help(); });
+  QAction *quit = burgerMenu->addAction(tr("&Quit"));
+  connect(quit, &QAction::triggered, [this]() { ui->menu_quit(); });
+  connect(burgerMenu, &QMenu::aboutToShow, [this]() {
+    burgerPauseAction->setText(ui->paused_now() ? tr("&Resume") : tr("&Pause"));
+  });
+
+  QToolBar *burgerBar = new QToolBar(this);
+  burgerBar->setMovable(False);
+  burgerBar->setFloatable(False);
+  topLayout->insertWidget(0, burgerBar);
+  QToolButton *b = new QToolButton(burgerBar);
+  b->setText(QString::fromUtf8("\u2630 Menu"));
+  b->setPopupMode(QToolButton::InstantPopup);
+  b->setMenu(burgerMenu);
+  b->setFocusPolicy(Qt::NoFocus);
+  burgerBar->addWidget(b);
+}
+
 void Viewport::setup_menus() {
   // Real menubar on real platforms: standard dropdown behavior and
   // global-menu export (Hearth/arbor read the KDE appmenu protocol).
@@ -442,6 +493,7 @@ void Viewport::setup_menus() {
   } else {
     setup_menus_native();
   }
+  setup_burger_menu();
 }
 
 void Viewport::setup_menus_native() {
@@ -620,6 +672,24 @@ void Viewport::keyReleaseEvent(QKeyEvent *event) {
 void Viewport::mousePressEvent(QMouseEvent *) {
   if (promptDifficulty) {
     diffCallback->change_difficulty(DIFF_NORMAL);
+  }
+}
+
+void Viewport::resizeEvent(QResizeEvent *event) {
+  QWidget::resizeEvent(event);
+  if (isFullScreen() || adjustingSize) {
+    return;
+  }
+  // Width-driven aspect lock: window height tracks the width so the
+  // arena keeps its proportions and no empty margin appears.
+  int chromeH = height() - arenaWidget->height();
+  int wantArenaH =
+      arenaWidth > 0 ? width() * arenaHeight / arenaWidth : height();
+  int wantH = wantArenaH + chromeH;
+  if (wantH > 0 && wantH != height()) {
+    adjustingSize = True;
+    resize(width(), wantH);
+    adjustingSize = False;
   }
 }
 
@@ -978,7 +1048,8 @@ void Viewport::draw_canvas(QPainter &p) {
   if (avail.width() < 1 || avail.height() < 1) {
     return;
   }
-  // Center the arena in the available space (no dead band at the bottom).
+  // Arena fills its widget (HUD lives in its own widget below),
+  // so there is no dead band anywhere.
   QRect dest = arena_dest_rect(avail);
   int yOff = (avail.height() - dest.height()) / 2;
   if (yOff < 0) {
