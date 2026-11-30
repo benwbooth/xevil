@@ -18,7 +18,6 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QResizeEvent>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -187,8 +186,7 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
       styleInfo(styleInfo),
       keyObserver(keyObserver),
       burgerMenu(NULL),
-      burgerPauseAction(NULL),
-      adjustingSize(False) {
+      burgerPauseAction(NULL) {
   keyState = new KeyState();
   keyDispatcher = new KeyDispatcher();
   assert(keyState && keyDispatcher);
@@ -215,6 +213,7 @@ Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
   arenaWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   hudWidget = new HudWidget(this);
   hudWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  hudWidget->setStyleSheet("background-color: black;");
   hudDirty = True;
 
   chatEdit = new ChatEdit(this);
@@ -675,24 +674,6 @@ void Viewport::mousePressEvent(QMouseEvent *) {
   }
 }
 
-void Viewport::resizeEvent(QResizeEvent *event) {
-  QWidget::resizeEvent(event);
-  if (isFullScreen() || adjustingSize) {
-    return;
-  }
-  // Width-driven aspect lock: window height tracks the width so the
-  // arena keeps its proportions and no empty margin appears.
-  int chromeH = height() - arenaWidget->height();
-  int wantArenaH =
-      arenaWidth > 0 ? width() * arenaHeight / arenaWidth : height();
-  int wantH = wantArenaH + chromeH;
-  if (wantH > 0 && wantH != height()) {
-    adjustingSize = True;
-    resize(width(), wantH);
-    adjustingSize = False;
-  }
-}
-
 void Viewport::closeEvent(QCloseEvent *event) {
   ui->viewport_closed(viewportNum);
   event->accept();
@@ -902,32 +883,31 @@ void Viewport::update_statuses() {
 }
 
 void Viewport::refresh_hud() {
-  hudWidget->name->setText(stName);
-  hudWidget->klass->setText(stClass);
-  hudWidget->health->setText(stHealth);
-  hudWidget->mass->setText(stMass);
-  hudWidget->weapon->setText(stWeapon);
-  if (weaponColor == xvars.green) {
-    QPalette pal = hudWidget->weapon->palette();
-    pal.setColor(QPalette::WindowText, pal.link().color());
-    hudWidget->weapon->setPalette(pal);
-  } else {
-    QColor dim = palette().windowText().color();
-    dim.setAlpha(140);
-    QPalette pal = hudWidget->weapon->palette();
-    pal.setColor(QPalette::WindowText, dim);
-    hudWidget->weapon->setPalette(pal);
-  }
-  hudWidget->item->setText(stItem);
-  hudWidget->lives->setText(stLives);
-  hudWidget->kills->setText(stKills);
-  hudWidget->humans->setText(humansText);
-  hudWidget->enemies->setText(enemiesText);
-  hudWidget->level->setText(levelText);
+  const QColor hudWhite(255, 255, 255);
+  const QColor hudReady(61, 255, 110);
+  const QColor hudDim(150, 150, 150);
+  auto setLabel = [&](QLabel *w, const QString &text, const QColor &fg) {
+    QPalette pal = w->palette();
+    pal.setColor(QPalette::WindowText, fg);
+    w->setPalette(pal);
+    w->setText(text);
+  };
+  setLabel(hudWidget->name, QString::fromUtf8(stName), hudWhite);
+  setLabel(hudWidget->klass, QString::fromUtf8(stClass), hudWhite);
+  setLabel(hudWidget->health, QString::fromUtf8(stHealth), hudWhite);
+  setLabel(hudWidget->mass, QString::fromUtf8(stMass), hudWhite);
+  setLabel(hudWidget->weapon, QString::fromUtf8(stWeapon),
+           weaponColor == xvars.green ? hudReady : hudDim);
+  setLabel(hudWidget->item, QString::fromUtf8(stItem), hudWhite);
+  setLabel(hudWidget->lives, QString::fromUtf8(stLives), hudWhite);
+  setLabel(hudWidget->kills, QString::fromUtf8(stKills), hudWhite);
+  setLabel(hudWidget->humans, QString::fromUtf8(humansText), hudWhite);
+  setLabel(hudWidget->enemies, QString::fromUtf8(enemiesText), hudWhite);
+  setLabel(hudWidget->level, QString::fromUtf8(levelText), hudWhite);
   QStringList lines =
       QString::fromUtf8(messageText ? messageText : "").split(QLatin1Char('\n'));
-  hudWidget->msg1->setText(lines.value(0));
-  hudWidget->msg2->setText(lines.value(1));
+  setLabel(hudWidget->msg1, lines.value(0), hudWhite);
+  setLabel(hudWidget->msg2, lines.value(1), hudWhite);
 }
 
 void Viewport::follow_intel() {
@@ -1048,19 +1028,20 @@ void Viewport::draw_canvas(QPainter &p) {
   if (avail.width() < 1 || avail.height() < 1) {
     return;
   }
-  // Arena fills its widget (HUD lives in its own widget below),
-  // so there is no dead band anywhere.
+  // Arena fills its widget (HUD lives in its own widget below).
+  // Everything around the game pixels stays black (dark mode).
   QRect dest = arena_dest_rect(avail);
   int yOff = (avail.height() - dest.height()) / 2;
   if (yOff < 0) {
     yOff = 0;
   }
   dest.translate(0, yOff);
-  p.fillRect(QRect(QPoint(0, 0), avail), palette().window());
+  p.fillRect(QRect(QPoint(0, 0), avail), Qt::black);
 
   if (cleared || paused) {
+    p.fillRect(QRect(QPoint(0, 0), avail), Qt::black);
     if (paused) {
-      p.setPen(palette().windowText().color());
+      p.setPen(Qt::white);
       QFont big = QApplication::font();
       big.setPixelSize(18);
       big.setBold(True);
