@@ -137,6 +137,11 @@ static void emitMove(XevilGamepadManager::KeySink sink, bool *prev, int dx,
 void XevilGamepadManager::poll(const KeySink &sink, const KeySink &dualSink,
                                int thresh) {
   SDL_UpdateGamepads();
+  // Pump OS events so udev/hotplug arrivals refresh SDL's device list.
+  // Flush the queue afterwards: we poll state directly and never
+  // dispatch SDL events, so don't let it grow unboundedly.
+  SDL_PumpEvents();
+  SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
 
   // Hotplug check: rescan when the device set changes.
   {

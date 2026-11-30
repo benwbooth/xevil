@@ -617,6 +617,10 @@ void Viewport::reset() {
 // ---------------------------------------------------------------------------
 
 void Viewport::receive_key(int key, Boolean down) {
+  if (promptDifficulty) {
+    ui->prompt_handle(key, down);
+    return;
+  }
   keyState->set(key, down);
 }
 
@@ -648,8 +652,13 @@ void Viewport::process_key_event(int qtKey, unsigned int qtMods,
       diffCallback->change_difficulty(2);
     } else if (qtKey == Qt::Key_3) {
       diffCallback->change_difficulty(3);
-    } else if (qtKey == Qt::Key_Space) {
-      diffCallback->change_difficulty(DIFF_NORMAL);
+    } else if (qtKey == Qt::Key_Up || qtKey == Qt::Key_Left) {
+      ui->prompt_cycle(-1);
+    } else if (qtKey == Qt::Key_Down || qtKey == Qt::Key_Right) {
+      ui->prompt_cycle(1);
+    } else if (qtKey == Qt::Key_Return || qtKey == Qt::Key_Enter ||
+               qtKey == Qt::Key_Space) {
+      ui->prompt_confirm();
     }
     return;
   }
@@ -1063,6 +1072,11 @@ void Viewport::draw_canvas(QPainter &p) {
     y += lineH;
     for (int n = 0; n < DIFFICULTY_LEVELS_NUM; n++) {
       ostrstream str;
+      if (n == ui->prompt_selected()) {
+        str << "> ";
+      } else {
+        str << "  ";
+      }
       str << "[" << n;
       if (n == DIFF_NORMAL) {
         str << ",space]  ";

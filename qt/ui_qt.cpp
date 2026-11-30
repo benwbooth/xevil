@@ -17,6 +17,7 @@
 #include <QStringList>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <strstream>
@@ -73,8 +74,25 @@ Ui::Ui(int *agc, char **agv, WorldP w, LocatorP l, char **d_names,
   }
 
   difficulty = DIFF_NONE;  // Not yet set.
+  promptSelection = DIFF_NORMAL;
 
   init_qt(font_name);
+
+#ifdef XEVIL_GAMEPAD
+  // Open the pad and start polling BEFORE the license dialog: modal
+  // dialogs run nested event loops, and the QTimer keeps firing there,
+  // so gamepad dialog navigation works everywhere.
+  gamepadMgr = NULL;
+  padTimer = NULL;
+  {
+    XevilGamepadManager *mgr = new XevilGamepadManager();
+    mgr->open();
+    gamepadMgr = (void *)mgr;
+  }
+  padTimer = new QTimer();
+  connect(padTimer, &QTimer::timeout, [this]() { this->poll_gamepad(); });
+  padTimer->start(30);
+#endif
 
   // License agreement (Qt dialog instead of the X11 one).
   run_license_dialog(argc, argv);
@@ -85,21 +103,17 @@ Ui::Ui(int *agc, char **agv, WorldP w, LocatorP l, char **d_names,
   // Must be called before ViewportInfo is used (Role needs it).
   Viewport::init_viewport_info(largeViewport, smoothScroll);
 
-#ifdef XEVIL_GAMEPAD
-  gamepadMgr = NULL;
-  {
-    XevilGamepadManager *mgr = new XevilGamepadManager();
-    mgr->open();
-    gamepadMgr = (void *)mgr;
-  }
-#endif
-
   // Add viewport number zero.
   add_viewport();
 }
 
 Ui::~Ui() {
 #ifdef XEVIL_GAMEPAD
+  if (padTimer) {
+    padTimer->stop();
+    delete padTimer;
+    padTimer = NULL;
+  }
   delete (XevilGamepadManager *)gamepadMgr;
   gamepadMgr = NULL;
 #endif
@@ -179,11 +193,12 @@ void Ui::run_license_dialog(int argc, char **argv) {
   QDialogButtonBox *buttons = new QDialogButtonBox(&dlg);
   QPushButton *accept = buttons->addButton(tr("Accept"),
                                            QDialogButtonBox::AcceptRole);
+  // Default button so keyboard/gamepad Enter activates it.
+  accept->setDefault(True);
   buttons->addButton(tr("Reject"), QDialogButtonBox::RejectRole);
   layout->addWidget(buttons);
   connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-  (void)accept;
 
   if (dlg.exec() != QDialog::Accepted) {
     exit(1);
@@ -374,9 +389,48 @@ void Ui::set_pause(Boolean val) {
 
 void Ui::set_prompt_difficulty() {
   difficulty = DIFF_NONE;
+  promptSelection = DIFF_NORMAL;
   for (int n = 0; n < viewports.length(); n++) {
     ((Viewport *)viewports.get(n))->set_prompt_difficulty(True);
   }
+}
+
+void Ui::prompt_cycle(int dir) {
+  promptSelection += dir;
+  while (promptSelection < 0) {
+    promptSelection += DIFFICULTY_LEVELS_NUM;
+  }
+  promptSelection %= DIFFICULTY_LEVELS_NUM;
+}
+
+void Ui::prompt_confirm() { change_difficulty(promptSelection); }
+
+Boolean Ui::prompt_handle(int key, Boolean down) {
+  // Gamepad virtual keys while the difficulty prompt is up.
+  // Fire (A/RT/B) confirms; d-pad/stick moves the selection.
+  if (!down) {
+    return True;
+  }
+  switch (key) {
+  case IT_R:
+  case IT_DN_R:
+  case IT_DN:
+  case IT_UP_R:
+    prompt_cycle(1);
+    break;
+  case IT_L:
+  case IT_DN_L:
+  case IT_UP_L:
+  case IT_UP:
+    prompt_cycle(-1);
+    break;
+  case IT_WEAPON_CENTER:
+    prompt_confirm();
+    break;
+  default:
+    break;
+  }
+  return True;
 }
 
 void Ui::unset_prompt_difficulty() {
@@ -575,9 +629,8 @@ void Ui::pre_clock() {
 }
 
 void Ui::post_clock() {
-#ifdef XEVIL_GAMEPAD
-  poll_gamepad();
-#endif
+  // Gamepad input is sampled by its own 30 ms timer (keeps working
+  // inside modal dialogs' nested event loops).
 #ifdef XEVIL_SDL_AUDIO
   if (soundManager) {
     soundManager->pumpMusic();
@@ -590,22 +643,28 @@ void Ui::post_clock() {
 
 #ifdef XEVIL_GAMEPAD
 void Ui::poll_gamepad() {
-  if (!gamepadMgr || viewports.length() == 0) {
+  if (!gamepadMgr) {
     return;
   }
   XevilGamepadManager *mgr = (XevilGamepadManager *)gamepadMgr;
-  if (mgr->controllersFound() == 0) {
-    return;
-  }
 
-  // Modal dialog open (license/help/controls/pause menu): drive it
-  // with the pad so the game is fully controller-operable.
-  // A/RT/Start = activate, B/Guide = cancel, X = space,
+  // Modal dialog open (license/help/controls): drive it with the pad so
+  // the game is fully controller-operable, even before any viewport
+  // exists. A/RT/Start = activate, B/Guide = cancel, X = space,
   // d-pad/stick = arrows, LB/RB = focus prev/next.
   if (QWidget *modal = QApplication::activeModalWidget()) {
-    QObject *target =
-        modal->focusWidget() ? (QObject *)modal->focusWidget() : (QObject *)modal;
-    XevilGamepadManager::KeySink nav = [target, this](int key, Boolean down) {
+    // Activation keys go to the dialog itself (dialog-level
+    // accept/reject/default-button). Navigation keys go to the focused
+    // widget so lists, checkboxes and tab order work.
+    QObject *dialogTarget = modal;
+    QObject *focusTarget = modal->focusWidget() ? (QObject *)modal->focusWidget()
+                                                : (QObject *)modal;
+    XevilGamepadManager::KeySink nav = [dialogTarget, focusTarget,
+                                         this](int key, Boolean down) {
+      // Activation keys go to the dialog itself (dialog-level
+      // accept/reject/default-button). Navigation keys go to the
+      // focused widget so lists, checkboxes and tab order work.
+      QObject *tgt = focusTarget;
       int qk = 0;
       int mods = 0;
       switch (key) {
@@ -623,34 +682,35 @@ void Ui::poll_gamepad() {
           break;
         case 2:  // IT_DN_R: right then down
           if (down) {
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
           }
           qk = Qt::Key_Down;
           break;
         case 4:  // IT_DN_L
           if (down) {
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
           }
           qk = Qt::Key_Down;
           break;
         case 6:  // IT_UP_L
           if (down) {
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Left, Qt::NoModifier));
           }
           qk = Qt::Key_Up;
           break;
         case 8:  // IT_UP_R
           if (down) {
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
-            QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier));
+            QApplication::postEvent(focusTarget, new QKeyEvent(QEvent::KeyRelease, Qt::Key_Right, Qt::NoModifier));
           }
           qk = Qt::Key_Up;
           break;
-        case 9:   // fire (A/RT/B)
+        case 9:   // fire (A/RT/B): activate default button
         case 14:  // START
+          tgt = dialogTarget;
           qk = Qt::Key_Return;
           break;
         case 12:  // X: space (toggles checkboxes)
@@ -658,6 +718,7 @@ void Ui::poll_gamepad() {
           break;
         case 13:  // BACK
         case 15:  // GUIDE
+          tgt = dialogTarget;
           qk = Qt::Key_Escape;
           break;
         case 10:  // LB: focus previous
@@ -672,14 +733,19 @@ void Ui::poll_gamepad() {
       }
       if (qk && down) {
         otherInput = True;
-        QApplication::postEvent(target, new QKeyEvent(QEvent::KeyPress, qk, (Qt::KeyboardModifiers)mods));
-        QApplication::postEvent(target, new QKeyEvent(QEvent::KeyRelease, qk, (Qt::KeyboardModifiers)mods));
+        QApplication::postEvent(tgt, new QKeyEvent(QEvent::KeyPress, qk, (Qt::KeyboardModifiers)mods));
+        QApplication::postEvent(tgt, new QKeyEvent(QEvent::KeyRelease, qk, (Qt::KeyboardModifiers)mods));
       }
     };
-    mgr->poll(nav);
+    // Both pads drive dialogs (pad indices shift as devices come and go).
+    mgr->poll(nav, nav);
     return;
   }
 
+
+  if (viewports.length() == 0) {
+    return;
+  }
   Viewport *vp0 = (Viewport *)viewports.get(0);
   Viewport *vp1 =
       (viewports.length() > 1) ? (Viewport *)viewports.get(1) : NULL;

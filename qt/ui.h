@@ -7,6 +7,8 @@
 #include <QList>
 #include <QObject>
 
+class QTimer;
+
 #include "coord.h"
 #include "game_style.h"
 #include "intel.h"
@@ -134,6 +136,15 @@ public:
   void unset_prompt_difficulty();
   int get_difficulty() { return difficulty; }
 
+  // Difficulty-prompt navigation for gamepads (keyboard digits work
+  // directly). Selection shown with a ">" marker in the prompt.
+  int prompt_selected() const { return promptSelection; }
+  void prompt_cycle(int dir);
+  void prompt_confirm();
+  Boolean prompt_handle(int key, Boolean down);
+  /* EFFECTS: Map a gamepad virtual key onto the prompt. Returns True
+     (handled, swallow it). */
+
   virtual void change_difficulty(int);
   virtual GameStyleType get_game_style_type();
   virtual RoleType get_role_type() { return roleType; }
@@ -218,9 +229,11 @@ private:
 
   int difficulty;
   const DifficultyLevel *difficultyLevels;
+  int promptSelection;
 
 #ifdef XEVIL_GAMEPAD
   void *gamepadMgr;
+  QTimer *padTimer;
 #endif
 
   static Boolean largeViewport;

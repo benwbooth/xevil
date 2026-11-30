@@ -811,12 +811,13 @@ Game::Game(int *arg_c,char **arg_v)
 
   // Always normal difficulty for demo.
   difficulty = DIFF_NORMAL;
-#if WIN32
-  // Since Windows has a good UI for setting difficulty, don't force
-  // user to set it.
+#if WIN32 || defined(QT_BACKEND)
+  // Since Windows/Qt have a good UI for setting difficulty, don't
+  // force user to set it. (Forcing it would strand gamepad-only
+  // players at the prompt: pad buttons cannot type digits.)
   difficultyNext = DIFF_NORMAL;
 #endif
-#if defined(X11) || defined(QT_BACKEND)
+#if defined(X11) && !defined(QT_BACKEND)
   // DIFF_NONE will always ask for level of difficulty.
   difficultyNext = DIFF_NONE;
 #endif
