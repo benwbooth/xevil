@@ -10,7 +10,7 @@
  *  satan@xevil.com
  */
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/feather/feather_25.xpm"
 #include "gen_xpm/feather/feather_39.xpm"
 #include "gen_xpm/feather/feather_4.xpm"
@@ -46,7 +46,7 @@ const DropletContext Feather::context =
   False, /* stickWalls */
 
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "red",False,
     "white",True,
 #endif

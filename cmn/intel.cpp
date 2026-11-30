@@ -32,7 +32,7 @@
 // Include Files
 #include "stdafx.h"
 #include <cstring>
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #endif
 #if WIN32

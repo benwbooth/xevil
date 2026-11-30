@@ -30,7 +30,7 @@
 #include "stdafx.h"
 
 #include <iostream>
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #endif
 #if WIN32

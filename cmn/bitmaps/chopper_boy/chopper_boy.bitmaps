@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/chopper_boy/chopper_boy_0.xpm"
 #include "gen_xpm/chopper_boy/chopper_boy_0b.xpm"
 #include "gen_xpm/chopper_boy/chopper_boy_0c.xpm"
@@ -85,7 +85,7 @@ const CreatureContext ChopperBoy::creatureContext =
   SoundNames::CHOP_DEATH,
   
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "Green4",False,
     "black",False,
 #endif

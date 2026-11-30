@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/chainsaw/chainsaw_0.xpm"
 #include "gen_xpm/chainsaw/chainsaw_0b.xpm"
 #include "gen_xpm/chainsaw/chainsaw_0c.xpm"
@@ -58,7 +58,7 @@ static void chainsaw_get_item_info(Boolean &isItem,Boolean &isWeapon,
 #if WIN32
   iconId = IDB_CHAINSAW25;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   iconId = 0;
 #endif
 }
@@ -105,7 +105,7 @@ const CutterContext Chainsaw::context =
           RGB(0,0,0)/*"black"*/,FALSE,
           RGB(192,192,192)/*"gray70"*/,TRUE,
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
           "black",False,
           "gray70",True,
 #endif

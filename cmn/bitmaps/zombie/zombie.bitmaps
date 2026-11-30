@@ -20,7 +20,7 @@
  */
 
 
-#if X11  
+#if defined(X11) || defined(QT_BACKEND)  
 #include "gen_xpm/zombie/zombie_0.xpm"
 #include "gen_xpm/zombie/zombie_0b.xpm"
 #include "gen_xpm/zombie/zombie_0c.xpm"
@@ -84,7 +84,7 @@ const CreatureContext Zombie::creatureContext =
   SoundNames::DEATH,
   
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "tan",True,
 #endif
@@ -239,7 +239,7 @@ const WalkingContext Zombie::walkingContext =
 
 const FighterContext Zombie::fighterContext = 
 { /** FighterContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "black", /* foreground */
   "tan", /* background */
 #endif

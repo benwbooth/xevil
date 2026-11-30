@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/trapdoor/trapdoor_4.xpm"
 #endif
 
@@ -50,7 +50,7 @@ MovingXdata Trapdoor::xdata;
 
 const MovingContext Trapdoor::context = 
 { /** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "black",True,
   "brown",False,
 #endif  

@@ -33,7 +33,7 @@ extern "C" {
 #include <string.h>
 }
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #endif
 

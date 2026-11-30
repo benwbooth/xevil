@@ -33,7 +33,7 @@ extern "C" {
 #include <string.h>
 }
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #endif
 #if WIN32
@@ -816,7 +816,7 @@ Game::Game(int *arg_c,char **arg_v)
   // user to set it.
   difficultyNext = DIFF_NORMAL;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   // DIFF_NONE will always ask for level of difficulty.
   difficultyNext = DIFF_NONE;
 #endif
@@ -927,7 +927,7 @@ Game::Game(int *arg_c,char **arg_v)
   }
 
   // Create the UI, this is now the only place the Ui is created.
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   if (!noUi) {
     ui = new Ui(arg_c,arg_v,&world,&locator,
                 display_names(arg_c,arg_v),font_name(arg_c,arg_v),
@@ -2710,7 +2710,7 @@ void Game::parse_args(int *argc,char **argv) {
     else if (! strcmp("-no_new_level",argv[n])) {
       noNewLevel = True;
     }
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     else if (! strcmp("-no_smooth_scroll",argv[n])) {
       Ui::set_smooth_scroll(False);
     }
@@ -2773,7 +2773,7 @@ void Game::parse_args(int *argc,char **argv) {
       }
       assert(role);
     }
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     else if (!strcmp("-small_viewport",argv[n])) {
       Ui::set_large_viewport(False);
     }
@@ -2838,7 +2838,7 @@ void Game::parse_args(int *argc,char **argv) {
 
 char **Game::display_names(int *argc,char **argv) {
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   ostrstream dashDisplay[UI_VIEWPORTS_MAX][2];
   char **displayNames = new charP [UI_VIEWPORTS_MAX];
 
@@ -2942,7 +2942,7 @@ void Game::humans_reset() {
         if (h == ui->get_viewports_num()) {
           int vNum = ui->add_viewport();
           assert(h == vNum);
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
           int v = ui->get_viewports_num_on_dpy(ui->get_dpy_num(vNum));
 #endif
 #if WIN32

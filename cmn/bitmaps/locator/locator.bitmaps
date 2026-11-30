@@ -21,7 +21,7 @@
 
 // locator.bitmaps
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/locator/tick_0_0.xpm"
 #include "gen_xpm/locator/tick_0_7.xpm"
 #include "gen_xpm/locator/tick_1_0.xpm"

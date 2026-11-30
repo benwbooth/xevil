@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/egg/egg_4.xpm"
 #include "gen_xpm/egg/egg_5.xpm"
 #endif
@@ -59,7 +59,7 @@ FallingXdata Egg::xdata;
 const FallingContext Egg::context = 
 {/** FallingContext **/
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "green4",True,
     "gray30",False,
 #endif

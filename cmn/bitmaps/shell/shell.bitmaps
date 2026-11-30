@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/shell/shell_4.xpm"
 #endif
 
@@ -50,7 +50,7 @@ const ShotContext Shell::context =
   False,/* Repeating */
 
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "gray",True,
 #endif

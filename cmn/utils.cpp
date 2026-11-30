@@ -39,7 +39,7 @@
 #if WIN32
 #include <strstrea.h>
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #endif
 
@@ -498,7 +498,7 @@ char* Utils::get_OS_info() {
 // Allows XEVIL_UNAME override, falls back to hardcoded paths.
 #define UNAME_PATH_FALLBACK UNAME_PATH
 
-#ifdef X11
+#if defined(X11) || defined(QT_BACKEND)
   FILE* fp = NULL;
   Boolean set = False;
   const char *unameEnv = getenv("XEVIL_UNAME");
@@ -1060,7 +1060,7 @@ void DebugInfo::print(const char *str) {
 
 // This gives the default setting for whether to print debug info or not.
 Boolean DebugInfo::_on = 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 False;
 #endif
 #if WIN32

@@ -45,7 +45,7 @@ ProtectionXdata NProtection::xdata;
 
 const ProtectionContext NProtection::context = 
 { /** ProtectionContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "steelblue", /* colorName */
 #endif
 #if WIN32

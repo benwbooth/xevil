@@ -19,7 +19,7 @@
  * 02111-1307, USA, or visit http://www.gnu.org.
  */
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/altar_of_sin/altar_of_sin_4.xpm"
 #include "gen_xpm/altar_of_sin/altar_of_sin_4b.xpm"
 #include "gen_xpm/altar_of_sin/altar_of_sin_4c.xpm"
@@ -56,7 +56,7 @@ const HeavyContext AltarOfSin::context =
   
   {/** FallingContext **/
     {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
       "black",False,
       "red1",True,
 #endif      

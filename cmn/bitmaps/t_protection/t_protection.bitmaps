@@ -44,7 +44,7 @@ ProtectionXdata TProtection::xdata;
 
 const ProtectionContext TProtection::context = 
 { /** ProtectionContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "yellow", /* colorName */
 #endif
 #if WIN32

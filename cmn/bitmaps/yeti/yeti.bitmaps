@@ -20,7 +20,7 @@
  */
 
 
-#if X11  
+#if defined(X11) || defined(QT_BACKEND)  
 #include "gen_xpm/yeti/yeti_0.xpm"
 #include "gen_xpm/yeti/yeti_0b.xpm"
 #include "gen_xpm/yeti/yeti_0c.xpm"
@@ -79,7 +79,7 @@ const CreatureContext Yeti::creatureContext =
   SoundNames::DEATH,
   
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "tan",True,
 #endif

@@ -25,7 +25,7 @@
 #include "utils.h"
 #include "world.h"
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/world/block_0.xpm"
 #include "gen_xpm/world/block_1.xpm"
 #include "gen_xpm/world/block_2.xpm"

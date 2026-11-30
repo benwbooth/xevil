@@ -179,7 +179,7 @@ const char *LAgreement::get_text() {
 // WIN32 uses a variable-width font.
 // Be very, very careful to keep the credits in sync on both
 // platforms.
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "Design and Architecture:   Steve Hardt\n"
   "Windows Front End:         Michael Judge\n"
   "                           Steve Hardt\n"

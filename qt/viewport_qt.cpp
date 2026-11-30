@@ -1,0 +1,909 @@
+// Qt Viewport implementation: canvas rendering + native menus + Qt input.
+// Mirrors x11/viewport.cpp behavior (follow/scroll, statuses, ticks,
+// difficulty prompt, chat dispatch) without Xlib.
+
+#include "viewport.h"
+#include "ui.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QFontMetrics>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QHBoxLayout>
+#include <QPushButton>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QVBoxLayout>
+
+#include <functional>
+#include <strstream>
+
+#include "physical.h"
+#include "role.h"
+
+using namespace std;
+
+// ChatEdit: QLineEdit that reports Escape via callback (no MOC needed).
+
+// ChatEdit: QLineEdit that reports Escape via callback (no MOC needed).
+class ChatEdit : public QLineEdit {
+public:
+  explicit ChatEdit(QWidget *parent = nullptr) : QLineEdit(parent) {}
+  std::function<void()> onEscape;
+
+protected:
+  void keyPressEvent(QKeyEvent *event) override {
+    if (event->key() == Qt::Key_Escape) {
+      if (onEscape) {
+        onEscape();
+      }
+      return;
+    }
+    QLineEdit::keyPressEvent(event);
+  }
+};
+
+// ArenaWidget: thin paint shell around Viewport::draw_canvas.
+// (Defined early: the Viewport constructor sizes it.)
+class Viewport::ArenaWidget : public QWidget {
+public:
+  explicit ArenaWidget(Viewport *v) : QWidget(v), vp(v) {}
+
+  QSize sizeHint() const override {
+    QFontMetrics fm(vp->xvars.font);
+    int lineH = fm.lineSpacing();
+    // arena + 8 text lines (4 status rows, humans, level, 2 message).
+    return QSize(vp->arenaWidth, vp->arenaHeight + 8 * lineH + 4);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    vp->draw_canvas(p);
+  }
+
+private:
+  Viewport *vp;
+};
+
+KeyState::KeyState() {
+  for (int n = 0; n < UI_KEYS_MAX; n++) {
+    isDown[n] = False;
+  }
+}
+
+Boolean Viewport::acceptInput = False;
+Boolean Viewport::reduceDraw = False;
+
+// Scroll steps for keyboard scrolling without an intel (X11 parity).
+#define ROW_SHIFT 5
+#define COL_SHIFT 4
+
+// Arena border flash time for ticks (X11 DiscreteScroller behavior is
+// folded into the smooth renderer; ticks always draw).
+class ArenaWidget;
+
+// ---------------------------------------------------------------------------
+// Viewport
+// ---------------------------------------------------------------------------
+
+Viewport::Viewport(Xvars &xv, WorldP w, LocatorP l, Boolean large,
+                   Boolean smooth, RoleType rType,
+                   IDifficultyCallback *diffCB, IStyleInfo *styleInfo,
+                   IKeyObserver *keyObserver, Ui *u, int vNum,
+                   const DifficultyLevel dLevels[])
+    : xvars(xv),
+      world(w),
+      locator(l),
+      ui(u),
+      viewportNum(vNum),
+      largeViewport(large),
+      smoothScroll(smooth),
+      intel(NULL),
+      humanColorNum(0),
+      input(UI_INPUT_NONE),
+      promptDifficulty(False),
+      stName(Utils::strdup("")),
+      stClass(Utils::strdup("")),
+      stHealth(Utils::strdup("")),
+      stMass(Utils::strdup("")),
+      stWeapon(Utils::strdup("")),
+      stItem(Utils::strdup("")),
+      stLives(Utils::strdup("")),
+      stKills(Utils::strdup("")),
+      weaponColor(xv.white),
+      humansText(Utils::strdup("")),
+      enemiesText(Utils::strdup("")),
+      levelText(Utils::strdup("")),
+      messageText(Utils::strdup("")),
+      arenaMessage(NULL),
+      redrawArena(True),
+      cleared(False),
+      paused(False),
+      difficultyLevels(dLevels),
+      roleType(rType),
+      diffCallback(diffCB),
+      styleInfo(styleInfo),
+      keyObserver(keyObserver) {
+  keyState = new KeyState();
+  keyDispatcher = new KeyDispatcher();
+  assert(keyState && keyDispatcher);
+
+  arenaMessageTimer.set_max(UI_ARENA_MESSAGE_TIME);
+  arenaMessageTimer.set();
+
+  // Viewport area in unstretched pixels.
+  Dim inner = get_inner_dim();
+  Dim extra = get_extra_dim();
+  Dim total(inner.rowMax + 2 * extra.rowMax, inner.colMax + 2 * extra.colMax);
+  Size totalPx;
+  totalPx.set(total.colMax * WSQUARE_WIDTH, total.rowMax * WSQUARE_HEIGHT);
+  Area area(Pos(0, 0), totalPx);
+  viewportArea = area;
+
+  arenaWidth = xvars.stretch_x(area.get_size().width);
+  arenaHeight = xvars.stretch_x(area.get_size().height);
+  arenaImage = QImage(arenaWidth, arenaHeight, QImage::Format_RGB32);
+  arenaImage.fill(Qt::black);
+
+  arenaWidget = new ArenaWidget(this);
+  arenaWidget->setFixedSize(arenaWidget->sizeHint());
+
+  chatEdit = new ChatEdit(this);
+  chatEdit->hide();
+  connect(chatEdit, &QLineEdit::returnPressed, [this]() {
+    ui->submit_chat(chatEdit->text());
+    chatEdit->clear();
+    chatEdit->hide();
+    this->setFocus();
+  });
+  chatEdit->onEscape = [this]() {
+    chatEdit->clear();
+    chatEdit->hide();
+    this->setFocus();
+  };
+
+  QVBoxLayout *layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
+  layout->addWidget(arenaWidget);
+  layout->addWidget(chatEdit);
+  topLayout = layout;
+  setFocusPolicy(Qt::StrongFocus);
+  arenaWidget->setFocusPolicy(Qt::NoFocus);
+
+  const char *title = "XEvil";
+  if (roleType == R_CLIENT) {
+    title = "XEvil [Client]";
+  } else if (roleType == R_SERVER) {
+    title = "XEvil [Server]";
+  }
+  setWindowTitle(title);
+}
+
+Viewport::~Viewport() {
+  delete keyDispatcher;
+  delete keyState;
+  Utils::freeif(stName);
+  Utils::freeif(stClass);
+  Utils::freeif(stHealth);
+  Utils::freeif(stMass);
+  Utils::freeif(stWeapon);
+  Utils::freeif(stItem);
+  Utils::freeif(stLives);
+  Utils::freeif(stKills);
+  Utils::freeif(humansText);
+  Utils::freeif(enemiesText);
+  Utils::freeif(levelText);
+  Utils::freeif(messageText);
+  Utils::freeif(arenaMessage);
+}
+
+Dim Viewport::get_inner_dim() {
+  if (largeViewport) {
+    Dim ret(LG_ROW_MAX, LG_COL_MAX);
+    return ret;
+  }
+  Dim ret(SM_ROW_MAX, SM_COL_MAX);
+  return ret;
+}
+
+Dim Viewport::get_extra_dim() {
+  if (largeViewport) {
+    Dim ret(LG_EXTRA_ROW, LG_EXTRA_COL);
+    return ret;
+  }
+  Dim ret(SM_EXTRA_ROW, SM_EXTRA_COL);
+  return ret;
+}
+
+// ---------------------------------------------------------------------------
+// Static ViewportInfo provider (used by Role before any Ui exists).
+// ---------------------------------------------------------------------------
+
+class QtVInfoProvider : public IViewportInfo {
+public:
+  void set_viewport_info(const ViewportInfo &v) { info = v; }
+  virtual ViewportInfo get_info() { return info; }
+
+private:
+  ViewportInfo info;
+};
+
+static QtVInfoProvider vInfoProvider;
+
+IViewportInfo *Viewport::get_info() { return &vInfoProvider; }
+
+void Viewport::init_viewport_info(Boolean isStretched, Boolean smoothScroll) {
+  ViewportInfo info;
+  if (isStretched) {
+    if (smoothScroll) {
+      Size visible;
+      visible.set((LG_COL_MAX + 2 * LG_EXTRA_COL) * WSQUARE_WIDTH,
+                  (LG_ROW_MAX + 2 * LG_EXTRA_ROW) * WSQUARE_WIDTH);
+      ViewportInfo ret(IT_VISION_RANGE, visible);
+      info = ret;
+    } else {
+      Size logical;
+      logical.set(LG_COL_MAX * WSQUARE_WIDTH, LG_ROW_MAX * WSQUARE_HEIGHT);
+      Size extra;
+      extra.set(LG_EXTRA_COL * WSQUARE_WIDTH, LG_EXTRA_ROW * WSQUARE_HEIGHT);
+      ViewportInfo ret(IT_VISION_RANGE, logical, extra);
+      info = ret;
+    }
+  } else {
+    if (smoothScroll) {
+      Size visible;
+      visible.set((SM_COL_MAX + 2 * SM_EXTRA_COL) * WSQUARE_WIDTH,
+                  (SM_ROW_MAX + 2 * SM_EXTRA_ROW) * WSQUARE_WIDTH);
+      ViewportInfo ret(IT_VISION_RANGE, visible);
+      info = ret;
+    } else {
+      Size logical;
+      logical.set(SM_COL_MAX * WSQUARE_WIDTH, SM_ROW_MAX * WSQUARE_HEIGHT);
+      Size extra;
+      extra.set(SM_EXTRA_COL * WSQUARE_WIDTH, SM_EXTRA_ROW * WSQUARE_HEIGHT);
+      ViewportInfo ret(IT_VISION_RANGE, logical, extra);
+      info = ret;
+    }
+  }
+  vInfoProvider.set_viewport_info(info);
+}
+
+// ---------------------------------------------------------------------------
+// Menus (button strip + popups; sets the same UImask bits as X11).
+// ---------------------------------------------------------------------------
+
+void Viewport::setup_menus() {
+  // Button-strip menus (QPushButton + QMenu popups). A QMenuBar crashes
+  // on some Qt platform plugins (e.g. offscreen); popups work
+  // everywhere and keep the same menu structure.
+  QHBoxLayout *strip = new QHBoxLayout();
+  strip->setContentsMargins(0, 0, 0, 0);
+  strip->setSpacing(2);
+  topLayout->insertLayout(0, strip);
+
+  struct TopMenu {
+    const char *label;
+    QMenu *menu;
+  };
+  QList<TopMenu> tops;
+
+  QMenu *gameMenu = new QMenu(tr("&Game"), this);
+  QAction *newGame = gameMenu->addAction(tr("&New Game"));
+  connect(newGame, &QAction::triggered, [this]() { ui->menu_new_game(); });
+  QAction *quit = gameMenu->addAction(tr("&Quit"));
+  connect(quit, &QAction::triggered, [this]() { ui->menu_quit(); });
+  tops.append({QT_TR_NOOP("&Game"), gameMenu});
+
+  QMenu *playersMenu = new QMenu(tr("&Players"), this);
+  QMenu *humansMenu = playersMenu->addMenu(tr("&Humans"));
+  for (int n = 1; n <= 4; n++) {
+    QAction *a = humansMenu->addAction(QString::number(n));
+    connect(a, &QAction::triggered, [this, n]() { ui->menu_set_humans(n); });
+  }
+  QMenu *enemiesMenu = playersMenu->addMenu(tr("&Enemies"));
+  const int enemyChoices[] = {0, 1, 2, 4, 8};
+  for (unsigned i = 0; i < sizeof(enemyChoices) / sizeof(enemyChoices[0]);
+       i++) {
+    int n = enemyChoices[i];
+    QAction *a = enemiesMenu->addAction(QString::number(n));
+    connect(a, &QAction::triggered, [this, n]() { ui->menu_set_enemies(n); });
+  }
+  QAction *refill = playersMenu->addAction(tr("Enemies &refill"));
+  refill->setCheckable(True);
+  connect(refill, &QAction::triggered, [this, refill]() {
+    ui->menu_toggle_refill(refill->isChecked());
+  });
+  QAction *coop = playersMenu->addAction(tr("&Cooperative"));
+  coop->setCheckable(True);
+  connect(coop, &QAction::triggered, [this, coop]() {
+    ui->menu_toggle_cooperative(coop->isChecked());
+  });
+  tops.append({QT_TR_NOOP("&Players"), playersMenu});
+
+  QMenu *styleMenu = new QMenu(tr("&Style"), this);
+  struct StyleChoice {
+    const char *label;
+    GameStyleType type;
+  };
+  static const StyleChoice styles[] = {
+      {"Kill", KILL},
+      {"Duel", DUEL},
+      {"Extended", EXTENDED},
+      {"Training", TRAINING},
+  };
+  for (unsigned i = 0; i < sizeof(styles) / sizeof(styles[0]); i++) {
+    QAction *a = styleMenu->addAction(tr(styles[i].label));
+    connect(a, &QAction::triggered, [this, i]() {
+      ui->menu_set_style(styles[i].type);
+    });
+  }
+  tops.append({QT_TR_NOOP("&Style"), styleMenu});
+
+  QMenu *optionsMenu = new QMenu(tr("&Options"), this);
+  QAction *pause = optionsMenu->addAction(tr("&Pause"));
+  pause->setCheckable(True);
+  connect(pause, &QAction::triggered, [this, pause]() {
+    ui->menu_toggle_pause(pause->isChecked());
+  });
+  QMenu *quantaMenu = optionsMenu->addMenu(tr("&Speed"));
+  const int quantaChoices[] = {20, 35, 50, 100};
+  for (unsigned i = 0; i < sizeof(quantaChoices) / sizeof(quantaChoices[0]);
+       i++) {
+    int q = quantaChoices[i];
+    QAction *a = quantaMenu->addAction(tr("%1 ms").arg(q));
+    connect(a, &QAction::triggered, [this, q]() { ui->menu_set_quanta(q); });
+  }
+  QAction *learn = optionsMenu->addAction(tr("&Controls..."));
+  connect(learn, &QAction::triggered, [this]() { ui->show_controls(); });
+  tops.append({QT_TR_NOOP("&Options"), optionsMenu});
+
+  QMenu *helpMenu = new QMenu(tr("&Help"), this);
+  QAction *help = helpMenu->addAction(tr("&Help..."));
+  connect(help, &QAction::triggered, [this]() { ui->show_help(); });
+  tops.append({QT_TR_NOOP("&Help"), helpMenu});
+
+  for (int i = 0; i < tops.size(); i++) {
+    QPushButton *b = new QPushButton(tr(tops[i].label), this);
+    b->setFlat(True);
+    b->setFocusPolicy(Qt::NoFocus);
+    strip->addWidget(b);
+    QMenu *m = tops[i].menu;
+    connect(b, &QPushButton::clicked, [b, m]() {
+      m->popup(b->mapToGlobal(b->rect().bottomLeft()));
+    });
+  }
+  strip->addStretch(1);
+}
+
+// ---------------------------------------------------------------------------
+// Setters.
+// ---------------------------------------------------------------------------
+
+void Viewport::set_menu_humans_num(int) {}
+void Viewport::set_menu_enemies_num(int) {}
+
+void Viewport::set_enemies_refill(Boolean) {}
+
+void Viewport::set_style_and_role_type(GameStyleType, RoleType) {}
+
+void Viewport::set_quanta(Quanta) {}
+
+void Viewport::set_cooperative(Boolean) {}
+
+void Viewport::set_humans_playing(int val) {
+  Utils::freeif(humansText);
+  ostrstream msg;
+  if (val == 1) {
+    msg << "1 Human" << ends;
+  } else {
+    msg << val << " Humans" << ends;
+  }
+  humansText = Utils::strdup(msg.str());
+  delete msg.str();
+}
+
+void Viewport::set_enemies_playing(int val) {
+  Utils::freeif(enemiesText);
+  ostrstream msg;
+  if (val == 1) {
+    msg << "1 Enemy" << ends;
+  } else {
+    msg << val << " Enemies" << ends;
+  }
+  enemiesText = Utils::strdup(msg.str());
+  delete msg.str();
+}
+
+void Viewport::set_level(const char *val) {
+  Utils::freeif(levelText);
+  levelText = Utils::strdup(val ? val : "");
+}
+
+void Viewport::set_input(UIinput inpt) {
+  assert(inpt != UI_INPUT_NONE);
+  input = inpt;
+}
+
+void Viewport::set_message(const char *message) {
+  Utils::freeif(messageText);
+  messageText = Utils::strdup(message ? message : "");
+}
+
+void Viewport::set_arena_message(const char *msg, Quanta time) {
+  Utils::freeif(arenaMessage);
+  arenaMessage = Utils::strdup(msg ? msg : "");
+  arenaMessageTimer.set(time);
+  redrawArena = True;
+}
+
+void Viewport::register_intel(int humanColorNum, IntelP intl) {
+  assert(intl);
+  intel = intl;
+  this->humanColorNum = humanColorNum;
+}
+
+void Viewport::clear_all() { cleared = True; }
+
+void Viewport::unclear_all() {
+  cleared = False;
+  redrawArena = True;
+}
+
+void Viewport::set_prompt_difficulty(Boolean val) {
+  promptDifficulty = val;
+  redrawArena = True;
+}
+
+void Viewport::reset() {
+  intel = NULL;
+  redrawArena = True;
+  promptDifficulty = False;
+  Utils::freeif(arenaMessage);
+  arenaMessage = NULL;
+  Utils::freeif(messageText);
+  messageText = Utils::strdup("");
+
+  Pos zeroPos;
+  viewportArea.set_pos(zeroPos);
+}
+
+// ---------------------------------------------------------------------------
+// Input.
+// ---------------------------------------------------------------------------
+
+void Viewport::receive_key(int key, Boolean down) {
+  keyState->set(key, down);
+}
+
+void Viewport::process_key_event(int qtKey, unsigned int qtMods,
+                                 Boolean down) {
+  if (chatEdit->isVisible()) {
+    return;  // Chat field consumes keys.
+  }
+  if (ui->paused_input(down)) {
+    return;  // Any press while paused unpauses (X11 parity).
+  }
+  if (promptDifficulty) {
+    if (!down) {
+      return;
+    }
+    if (qtKey == Qt::Key_0) {
+      diffCallback->change_difficulty(0);
+    } else if (qtKey == Qt::Key_1) {
+      diffCallback->change_difficulty(1);
+    } else if (qtKey == Qt::Key_2) {
+      diffCallback->change_difficulty(2);
+    } else if (qtKey == Qt::Key_3) {
+      diffCallback->change_difficulty(3);
+    } else if (qtKey == Qt::Key_Space) {
+      diffCallback->change_difficulty(DIFF_NORMAL);
+    }
+    return;
+  }
+  keyObserver->key_event(qtKey, qtMods, down);
+}
+
+void Viewport::keyPressEvent(QKeyEvent *event) {
+  process_key_event(event->key(), (unsigned int)event->modifiers(), True);
+}
+
+void Viewport::keyReleaseEvent(QKeyEvent *event) {
+  // Auto-repeat releases carry no new information; X11 never sent them.
+  if (event->isAutoRepeat()) {
+    return;
+  }
+  process_key_event(event->key(), (unsigned int)event->modifiers(), False);
+}
+
+void Viewport::mousePressEvent(QMouseEvent *) {
+  if (promptDifficulty) {
+    diffCallback->change_difficulty(DIFF_NORMAL);
+  }
+}
+
+void Viewport::closeEvent(QCloseEvent *event) {
+  ui->viewport_closed(viewportNum);
+  event->accept();
+}
+
+// Take appropriate action in response to an ITcommand.
+void Viewport::dispatch(ITcommand command, void *) {
+  if (!acceptInput) {
+    return;
+  }
+
+  // Can chat even if no associated human. For Server in observer mode.
+  if (command == IT_CHAT) {
+    // Only enable Chat mode if the current Role supports it.
+    if (Role::uses_chat(styleInfo->get_role_type())) {
+      chatEdit->show();
+      chatEdit->setFocus();
+    }
+    return;
+  }
+
+  // If there is an intel associated with the viewport, give command to it.
+  if (intel && intel->is_playing()) {
+    // Only give the command to a human.
+    if (intel->is_human()) {
+      ((HumanP)intel)->set_command(command);
+    }
+    return;
+  }
+
+  // No associated intel, so scroll with the keyset.
+  Boolean changed;
+  switch (command) {
+  case IT_R:
+    changed = shift_viewport(COL_SHIFT, 0);
+    break;
+  case IT_DN_R:
+    changed = shift_viewport(COL_SHIFT, ROW_SHIFT);
+    break;
+  case IT_DN:
+    changed = shift_viewport(0, ROW_SHIFT);
+    break;
+  case IT_DN_L:
+    changed = shift_viewport(-COL_SHIFT, ROW_SHIFT);
+    break;
+  case IT_L:
+    changed = shift_viewport(-COL_SHIFT, 0);
+    break;
+  case IT_UP_L:
+    changed = shift_viewport(-COL_SHIFT, -ROW_SHIFT);
+    break;
+  case IT_UP:
+    changed = shift_viewport(0, -ROW_SHIFT);
+    break;
+  case IT_UP_R:
+    changed = shift_viewport(COL_SHIFT, -ROW_SHIFT);
+    break;
+  default:
+    changed = False;
+  }
+
+  if (changed) {
+    redrawArena = True;
+  }
+}
+
+Boolean Viewport::shift_viewport(int cols, int rows) {
+  Pos shift(cols * WSQUARE_WIDTH, rows * WSQUARE_HEIGHT);
+
+  const Dim worldDim = world->get_dim();
+
+  Pos pos = viewportArea.get_pos();
+  Size size = viewportArea.get_size();
+  if (shift.x > 0) {
+    if (pos.x + shift.x < worldDim.colMax * WSQUARE_WIDTH) {
+      pos.x += shift.x;
+    }
+  }
+  if (shift.x < 0) {
+    if (pos.x + size.width + shift.x > 0) {
+      pos.x += shift.x;
+    }
+  }
+  if (shift.y > 0) {
+    if (pos.y + shift.y < worldDim.rowMax * WSQUARE_HEIGHT) {
+      pos.y += shift.y;
+    }
+  }
+  if (shift.y < 0) {
+    if (pos.y + size.height + shift.y > 0) {
+      pos.y += shift.y;
+    }
+  }
+
+  // See if we actually changed pos.
+  if (!(pos == viewportArea.get_pos())) {
+    viewportArea.set_pos(pos);
+    return True;
+  }
+
+  return False;
+}
+
+// ---------------------------------------------------------------------------
+// Per-turn logic.
+// ---------------------------------------------------------------------------
+
+void Viewport::update_statuses() {
+  // See if we actually need to do anything.
+  if (!intel || !intel->intel_status_changed()) {
+    return;
+  }
+
+  const IntelStatus *status = intel->get_intel_status();
+
+  Utils::freeif(stName);
+  stName = Utils::strdup(status->name);
+  Utils::freeif(stClass);
+  stClass = Utils::strdup(status->className);
+
+  Utils::freeif(stHealth);
+  {
+    ostrstream s;
+    if (status->health == -1) {
+      s << "Dead" << ends;
+    } else {
+      s << status->health << " Health" << ends;
+    }
+    stHealth = Utils::strdup(s.str());
+    delete s.str();
+  }
+
+  Utils::freeif(stMass);
+  {
+    ostrstream s;
+    s << status->mass << " Mass" << ends;
+    stMass = Utils::strdup(s.str());
+    delete s.str();
+  }
+
+  Utils::freeif(stWeapon);
+  {
+    ostrstream s;
+    if (status->weaponClassId == A_None) {
+      s << "No Weapon";
+    } else {
+      s << status->weapon;
+    }
+    if (status->ammo != PH_AMMO_UNLIMITED) {
+      s << " (" << status->ammo << ")";
+    }
+    s << ends;
+    stWeapon = Utils::strdup(s.str());
+    delete s.str();
+  }
+  weaponColor =
+      status->weaponReady ? xvars.green : xvars.red;
+
+  Utils::freeif(stItem);
+  {
+    ostrstream s;
+    if (status->itemClassId == A_None) {
+      s << "No Item";
+    } else {
+      s << status->item << " (" << status->itemCount << ")";
+    }
+    s << ends;
+    stItem = Utils::strdup(s.str());
+    delete s.str();
+  }
+
+  Utils::freeif(stLives);
+  {
+    ostrstream s;
+    if (styleInfo->get_game_style_type() == EXTENDED) {
+      s << (status->humanKills - status->soups) << " Human Kills" << ends;
+    } else {
+      if (status->lives == IT_INFINITE_LIVES) {
+        s << "Unlimited Lives" << ends;
+      } else if (status->lives == 1) {
+        s << "1 Life" << ends;
+      } else {
+        s << status->lives << " Lives" << ends;
+      }
+    }
+    stLives = Utils::strdup(s.str());
+    delete s.str();
+  }
+
+  Utils::freeif(stKills);
+  {
+    ostrstream s;
+    if (styleInfo->get_game_style_type() == EXTENDED) {
+      s << status->enemyKills << " Machine Kills" << ends;
+    } else {
+      int kills = status->humanKills + status->enemyKills;
+      if (kills == 1) {
+        s << "1 Kill" << ends;
+      } else {
+        s << kills << " Kills" << ends;
+      }
+    }
+    stKills = Utils::strdup(s.str());
+    delete s.str();
+  }
+}
+
+void Viewport::follow_intel() {
+  if (intel) {
+    // Only follow if playing.
+    if (intel->is_playing()) {
+      PhysicalP p;
+      if ((p = locator->lookup(intel->get_id()))) {
+        const Area &a = p->get_area();
+        Pos newPos;
+        if (smoothScroll) {
+          Size vSize = viewportArea.get_size();
+          Size half;
+          half.set(vSize.width / 2, vSize.height / 2);
+          newPos = a.get_middle() - half;
+        } else {
+          // Page scroll like the X11 discrete scroller.
+          Loc l;
+          l.set(a.get_middle().y / WSQUARE_HEIGHT,
+                a.get_middle().x / WSQUARE_WIDTH);
+          Dim inner = get_inner_dim();
+          Dim extra = get_extra_dim();
+          Loc vLoc;
+          vLoc.r = inner.rowMax * (l.r / inner.rowMax) - extra.rowMax;
+          vLoc.c = inner.colMax * (l.c / inner.colMax) - extra.colMax;
+          Pos vLocPos(vLoc.c * WSQUARE_WIDTH, vLoc.r * WSQUARE_HEIGHT);
+          newPos = vLocPos;
+        }
+        if (!(newPos == viewportArea.get_pos())) {
+          viewportArea.set_pos(newPos);
+          redrawArena = True;
+        }
+      }
+    }
+  }
+}
+
+void Viewport::pre_clock() {
+  // Before check for death in follow_intel().
+  update_statuses();
+
+  follow_intel();
+
+  render_arena();
+
+  arenaMessageTimer.clock();
+
+  // Clear arenaMessage being displayed if time is up.
+  if (arenaMessage && arenaMessageTimer.ready()) {
+    Utils::freeif(arenaMessage);
+    arenaMessage = NULL;
+    // Clean up the message next time.
+    redrawArena = True;
+  }
+
+  arenaWidget->update();
+}
+
+void Viewport::post_clock() {
+  // Want this immediately after the events have been pulled from the
+  // queue and before Locator::clock().
+  if (input != UI_INPUT_NONE) {
+    keyDispatcher->clock(keyState, this, NULL);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering.
+// ---------------------------------------------------------------------------
+
+void Viewport::render_arena() {
+  if (promptDifficulty || cleared || paused) {
+    return;  // Overlay/text painted by draw_canvas instead.
+  }
+
+  if (arenaImage.isNull()) {
+    arenaImage = QImage(arenaWidth, arenaHeight, QImage::Format_RGB32);
+  }
+
+  // Full redraw every turn (smooth path): world, objects, ticks.
+  Boolean reduceDraw = Viewport::get_reduce_draw();
+  world->draw(&arenaImage, xvars, 0, viewportArea, reduceDraw, smoothScroll);
+  locator->draw_directly(&arenaImage, xvars, 0, viewportArea);
+
+  if (intel) {
+    locator->draw_ticks(&arenaImage, xvars, 0, viewportArea, intel->get_id(),
+                        locator);
+  }
+
+  redrawArena = False;
+}
+
+void Viewport::draw_canvas(QPainter &p) {
+  QFontMetrics fm(xvars.font);
+  int lineH = fm.lineSpacing();
+  int charW = fm.horizontalAdvance(QLatin1Char('M'));
+
+  if (cleared || paused) {
+    p.fillRect(arenaWidget->rect(), xvars.windowBg);
+    if (paused) {
+      p.setPen(xvars.arenaTextColor);
+      p.setFont(xvars.bigFont);
+      p.drawText(arenaWidget->rect(), Qt::AlignCenter, tr("Paused"));
+    }
+    return;
+  }
+
+  if (promptDifficulty) {
+    p.fillRect(arenaWidget->rect(), Qt::black);
+    p.setPen(xvars.red);
+    p.setFont(xvars.font);
+    int y = xvars.fontSize.height();
+    p.drawText(xvars.fontSize.width(), y, tr("Enter level of difficulty:"));
+    y += lineH;
+    for (int n = 0; n < DIFFICULTY_LEVELS_NUM; n++) {
+      ostrstream str;
+      str << "[" << n;
+      if (n == DIFF_NORMAL) {
+        str << ",space]  ";
+      } else {
+        str << "]        ";
+      }
+      str << difficultyLevels[n].name << ends;
+      y += lineH;
+      p.drawText(xvars.fontSize.width(), y, str.str());
+      delete str.str();
+    }
+    return;
+  }
+
+  // Arena.
+  p.drawImage(0, 0, arenaImage);
+
+  // Status block below the arena (mirrors the X11 status panels).
+  int y0 = arenaHeight;
+  int col2 = arenaWidth / 2;
+  p.setFont(xvars.font);
+  int y = y0;
+
+  p.setPen(xvars.white);
+  p.drawText(charW, y + lineH, stName);
+  p.drawText(col2 + charW, y + lineH, stClass);
+  y += lineH;
+  p.drawText(charW, y + lineH, stHealth);
+  p.drawText(col2 + charW, y + lineH, stMass);
+  y += lineH;
+  p.setPen(weaponColor);
+  p.drawText(charW, y + lineH, stWeapon);
+  p.setPen(xvars.white);
+  p.drawText(col2 + charW, y + lineH, stItem);
+  y += lineH;
+  p.drawText(charW, y + lineH, stLives);
+  p.drawText(col2 + charW, y + lineH, stKills);
+  y += lineH;
+
+  p.drawText(charW, y + lineH, humansText);
+  p.drawText(col2 + charW, y + lineH, enemiesText);
+  y += lineH;
+  p.drawText(charW, y + lineH, levelText);
+  y += lineH;
+  // Two-line message bar.
+  p.drawText(charW, y + lineH,
+             QString::fromUtf8(messageText ? messageText : "").split(QLatin1Char('\n')).value(0));
+  y += lineH;
+  p.drawText(charW, y + lineH,
+             QString::fromUtf8(messageText ? messageText : "").split(QLatin1Char('\n')).value(1));
+  y += lineH;
+
+  // Centered arena message.
+  if (arenaMessage) {
+    p.setPen(xvars.arenaTextColor);
+    p.setFont(xvars.bigFont);
+    QRect arenaRect(0, 0, arenaWidth, arenaHeight);
+    p.drawText(arenaRect, Qt::AlignCenter, arenaMessage);
+  }
+}

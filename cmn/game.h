@@ -198,7 +198,7 @@ class Game: public IPhysicalManager, public IGameManager {
 #if WIN32
   {return ui->process_event(dpyNum,event);}
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   {if (ui) ui->process_event(dpyNum,event); return False;}
 #endif
   /* WINDOWS NOTE: If didnt process, return False. */

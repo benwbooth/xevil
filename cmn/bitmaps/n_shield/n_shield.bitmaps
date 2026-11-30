@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/n_shield/n_shield_4.xpm"
 #endif
 
@@ -47,7 +47,7 @@ static void n_shield_get_item_info(Boolean &isItem,Boolean &isWeapon,
 #if WIN32
   iconId = IDB_HINSHIELD;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   iconId = 0;
 #endif
 }
@@ -69,7 +69,7 @@ const ShieldContext NShield::context =
 	  SoundNames::SHIELD_USE, /*item use sound*/
       { /** FallingContext **/
         {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
           "black",False,
           // Funky hack in Ui::Ui.  Look there before changing color from
           // "steelblue".

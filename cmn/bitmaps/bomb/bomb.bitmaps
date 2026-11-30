@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/bomb/bomb_25.xpm"
 #include "gen_xpm/bomb/bomb_25b.xpm"
 #include "gen_xpm/bomb/bomb_26.xpm"
@@ -63,7 +63,7 @@ static void bomb_get_item_info(Boolean &isItem,Boolean &isWeapon,
 #if WIN32
   iconId = IDB_HIBOMB6;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   iconId = 0;
 #endif
 }
@@ -82,7 +82,7 @@ const AnimatedContext Bomb::context =
     0, /*item use sound*/  // The Explosion object makes the noise.
     { /** FallingContext **/
       {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
         "black",False,
         "white",True,
 #endif

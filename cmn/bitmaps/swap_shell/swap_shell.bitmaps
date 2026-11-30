@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/swap_shell/swap_shell_4.xpm"
 #include "gen_xpm/swap_shell/swap_shell_4b.xpm"
 #endif
@@ -50,7 +50,7 @@ const ShotContext SwapShell::context =
   True,/*repeating*/
 
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "yellow",False,
 #endif

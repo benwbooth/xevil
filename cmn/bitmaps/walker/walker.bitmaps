@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/walker/walker_0.xpm"
 #include "gen_xpm/walker/walker_0b.xpm"
 #include "gen_xpm/walker/walker_0c.xpm"
@@ -80,7 +80,7 @@ const CreatureContext Walker::creatureContext =
   SoundNames::BREAKDOWN, /*deadsound*/
   
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "antiquewhite3",True,
 #endif

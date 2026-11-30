@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/fire_demon/fire_demon_0.xpm"
 #include "gen_xpm/fire_demon/fire_demon_0b.xpm"
 #include "gen_xpm/fire_demon/fire_demon_2.xpm"
@@ -75,7 +75,7 @@ const CreatureContext FireDemon::creatureContext =
   0, /*firedemon death*/
   
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "red4",False,
     "orangered",True,
 #endif

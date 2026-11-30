@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/soul_swapper/soul_swapper_4.xpm"
 #endif
 
@@ -52,7 +52,7 @@ static void swapper_get_item_info(Boolean &isItem,Boolean &isWeapon,
 #if WIN32
   iconId = IDB_SWAPPER;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   iconId = 0;
 #endif
 }
@@ -79,7 +79,7 @@ const SingleGunContext Swapper::context =
         
         { /** FallingContext **/
           {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
             "black",False,
             Xvars_BACKGROUND,True,
 #endif

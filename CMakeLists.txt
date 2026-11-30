@@ -2,25 +2,36 @@ cmake_minimum_required(VERSION 3.16)
 project(xevil-modern CXX C)
 
 # Modern build for XEvil fork (modern-qt branch).
-# Legacy makefiles still work; CMake adds GCC15 fixes + optional SDL2.
+# Legacy makefiles still work; CMake adds GCC15 fixes + SDL2/Qt6.
 #
 #   cmake -B build -DXEVIL_SDL_AUDIO=ON -DXEVIL_GAMEPAD=ON -DXEVIL_OPL3=ON
 #   cmake --build build
+#   cmake -B build-qt -DXEVIL_QT=ON -DXEVIL_SDL_AUDIO=ON -DXEVIL_GAMEPAD=ON -DXEVIL_OPL3=ON
+#   cmake --build build-qt
 #
-# Qt6 frontend lives in qt/ (scaffold, phase 3). This CMake builds the
-# X11 + SDL hybrid: cmn/ + x11/ + sdl/. Music MIDIs render through an
-# OPL3 emulator (libADLMIDI) when XEVIL_OPL3 is on, else SDL_mixer.
+# X11 frontend: cmn/ + x11/ + sdl/. Qt6 frontend (native Wayland):
+# cmn/ + qt/ + sdl/. Music MIDIs render through an OPL3 emulator
+# (libADLMIDI) when XEVIL_OPL3 is on, else SDL_mixer.
 
 option(XEVIL_SDL_AUDIO "Enable SDL2_mixer SFX + music backend (SoundManager)" ON)
 option(XEVIL_GAMEPAD "Enable SDL2 gamepad -> virtual keys" ON)
 option(XEVIL_OPL3 "Render MIDI music via OPL3 emulator (libADLMIDI)" ON)
+option(XEVIL_QT "Build the Qt6 frontend (native Wayland) instead of X11" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Legacy code needs permissive + old headers on GCC 14/15.
-add_compile_options(-fpermissive -Wno-deprecated -Wno-write-strings)
-add_compile_definitions(X11=1 _GNU_SOURCE)
+add_compile_options(-fpermissive -Wno-deprecated -Wno-write-strings -Wno-undef)
+if(XEVIL_QT)
+  set(PLATFORM_DEFS QT_BACKEND=1)
+else()
+  set(PLATFORM_DEFS X11=1)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(X11_DEP REQUIRED x11)
+  pkg_check_modules(XPM REQUIRED xpm)
+endif()
+add_compile_definitions(${PLATFORM_DEFS} _GNU_SOURCE)
 if(XEVIL_SDL_AUDIO)
   add_compile_definitions(XEVIL_SDL_AUDIO=1)
 endif()
@@ -28,11 +39,8 @@ if(XEVIL_GAMEPAD)
   add_compile_definitions(XEVIL_GAMEPAD=1)
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(X11_DEP REQUIRED x11)
-pkg_check_modules(XPM REQUIRED xpm)
-
 if(XEVIL_SDL_AUDIO OR XEVIL_GAMEPAD)
+  find_package(PkgConfig REQUIRED)
   pkg_check_modules(SDL2_DEP REQUIRED sdl2)
   pkg_check_modules(SDL_MIXER REQUIRED SDL2_mixer)
 endif()
@@ -54,8 +62,25 @@ endif()
 
 file(GLOB CMN_SRCS cmn/*.cpp)
 # Exclude server-only? Keep all; main links what it needs.
-file(GLOB X11_SRCS x11/*.cpp)
-list(FILTER X11_SRCS EXCLUDE REGEX "serverping\\.cpp$")
+
+set(PLATFORM_SRCS "")
+set(PLATFORM_INCLUDES "")
+if(XEVIL_QT)
+  # Qt frontend: same cmn game logic, Qt platform headers + widgets.
+  file(GLOB QT_SRCS qt/*.cpp)
+  list(FILTER QT_SRCS EXCLUDE REGEX "main_qt\\.cpp$")
+  set(PLATFORM_SRCS ${QT_SRCS} qt/main_qt.cpp)
+  # qt/ first so bare "xdata.h"/"ui.h"/"sound.h" resolve to Qt versions;
+  # x11/ only for generated XPM art (gen_xpm/) used by cmn/bitmaps.
+  set(PLATFORM_INCLUDES cmn qt sdl x11)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+else()
+  # X11 frontend (legacy).
+  file(GLOB X11_SRCS x11/*.cpp)
+  list(FILTER X11_SRCS EXCLUDE REGEX "serverping\\.cpp$")
+  set(PLATFORM_SRCS ${X11_SRCS})
+  set(PLATFORM_INCLUDES cmn x11 x11/bitmaps sdl)
+endif()
 
 set(SDL_SRCS "")
 if(XEVIL_SDL_AUDIO)
@@ -67,19 +92,27 @@ endif()
 
 add_executable(xevil
   ${CMN_SRCS}
-  ${X11_SRCS}
+  ${PLATFORM_SRCS}
   ${SDL_SRCS}
 )
 
 target_include_directories(xevil PRIVATE
-  cmn x11 x11/bitmaps sdl
-  ${X11_DEP_INCLUDE_DIRS}
-  ${XPM_INCLUDE_DIRS}
+  ${PLATFORM_INCLUDES}
 )
-target_link_libraries(xevil PRIVATE
-  ${X11_DEP_LIBRARIES}
-  ${XPM_LIBRARIES}
-)
+if(NOT XEVIL_QT)
+  # X11 frontend needs Xlib/Xpm headers and libraries.
+  target_include_directories(xevil PRIVATE
+    ${X11_DEP_INCLUDE_DIRS}
+    ${XPM_INCLUDE_DIRS}
+  )
+  target_link_libraries(xevil PRIVATE
+    ${X11_DEP_LIBRARIES}
+    ${XPM_LIBRARIES}
+  )
+endif()
+if(XEVIL_QT)
+  target_link_libraries(xevil PRIVATE Qt6::Widgets)
+endif()
 if(XEVIL_SDL_AUDIO OR XEVIL_GAMEPAD)
   target_include_directories(xevil PRIVATE ${SDL2_DEP_INCLUDE_DIRS} ${SDL_MIXER_INCLUDE_DIRS})
   target_link_libraries(xevil PRIVATE ${SDL2_DEP_LIBRARIES} ${SDL_MIXER_LIBRARIES})
@@ -89,14 +122,23 @@ if(XEVIL_OPL3)
   target_link_libraries(xevil PRIVATE ${ADLMIDI_LIBRARIES})
 endif()
 
-# serverping utility (no UI, no SDL needed)
+# serverping utility (backend-neutral, same defines as the game)
 add_executable(xevil-serverping
   cmn/utils.cpp cmn/streams.cpp cmn/xetp_basic.cpp cmn/id.cpp
   x11/serverping.cpp
 )
-target_include_directories(xevil-serverping PRIVATE cmn x11)
-target_compile_definitions(xevil-serverping PRIVATE X11=1)
-target_link_libraries(xevil-serverping PRIVATE X11 Xpm)
+target_include_directories(xevil-serverping PRIVATE cmn sdl x11)
+if(XEVIL_QT)
+  target_include_directories(xevil-serverping PRIVATE qt)
+endif()
+target_compile_definitions(xevil-serverping PRIVATE ${PLATFORM_DEFS})
+if(XEVIL_QT)
+  # Needs Qt headers (xdata.h types); QtCore satisfies qt_version_tag.
+  target_include_directories(xevil-serverping PRIVATE ${Qt6Widgets_INCLUDE_DIRS})
+  target_link_libraries(xevil-serverping PRIVATE Qt6::Core)
+else()
+  target_link_libraries(xevil-serverping PRIVATE X11 Xpm)
+endif()
 
 install(TARGETS xevil xevil-serverping RUNTIME DESTINATION bin)
 install(DIRECTORY assets/sounds assets/music DESTINATION share/xevil/assets)

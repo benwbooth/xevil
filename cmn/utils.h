@@ -48,7 +48,7 @@
 // Lame-ass AIX math.h has a function called class()
 #define class fakeclass
 #endif 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #ifndef MATH_H_IS_CC
 extern "C" {
 #endif
@@ -75,8 +75,10 @@ extern "C" {
   //#include <stdlib.h>
 #include <time.h> // For seed to srandom and clock().
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <sys/time.h> // for clock_t and gettimeofday().
+#endif
+#if X11
 #include <X11/X.h>
 #include <X11/Xlib.h>
 #endif
@@ -98,13 +100,18 @@ extern "C" {
 #define MSEC_PER_CLOCK (1.0e3 / CLOCKS_PER_SEC) 
 #endif
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 typedef bool Boolean;
+#endif
+#ifdef QT_BACKEND
+// Xlib provided these under X11; define them for the Qt build.
+#define True true
+#define False false
 #endif
 
 typedef int ColorNum;
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 typedef struct timeval CMN_TIME;
 #endif
 #if WIN32
@@ -119,7 +126,7 @@ typedef const char* constCharP;
 
 
 // Network stuff.
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #define CMN_SOCKET int
 #define CMN_PORT u_short
 #endif
@@ -128,7 +135,7 @@ typedef const char* constCharP;
 #define CMN_PORT USHORT
 #endif
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <netinet/in.h>
 #endif
 typedef struct sockaddr CMN_SOCKADDR;

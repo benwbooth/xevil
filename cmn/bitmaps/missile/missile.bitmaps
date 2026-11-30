@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/missile/missile_25.xpm"
 #include "gen_xpm/missile/missile_39.xpm"
 #include "gen_xpm/missile/missile_40.xpm"
@@ -68,7 +68,7 @@ const ShotContext Missile::context =
   True,/*REPEATING*/
 
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "cyan",True,
 #endif

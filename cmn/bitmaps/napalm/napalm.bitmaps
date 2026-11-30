@@ -21,7 +21,7 @@
 
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/napalm_grenade/napalm_grenade_4.xpm"
 #include "gen_xpm/napalm_grenade/napalm_grenade_4b.xpm"
 #include "gen_xpm/napalm_grenade/napalm_grenade_4c.xpm"
@@ -56,7 +56,7 @@ FallingXdata Napalm::xdata;
 const FallingContext Napalm::context = 
 {/** FallingContext **/
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "gray60",True,
 #endif

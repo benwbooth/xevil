@@ -19,7 +19,7 @@
  * 02111-1307, USA, or visit http://www.gnu.org.
  */
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/flame_thrower/flame_thrower_4.xpm"
 #endif
 
@@ -50,7 +50,7 @@ static void f_thrower_get_item_info(Boolean &isItem,Boolean &isWeapon,
 #if WIN32
   iconId = IDB_FTHROWER;
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   iconId = 0;
 #endif
 }
@@ -74,7 +74,7 @@ const GunContext FThrower::context =
 	  0, /*item use sound */
       { /** FallingContext **/
         {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
           "black",False,
           "blue2",True,
 #endif

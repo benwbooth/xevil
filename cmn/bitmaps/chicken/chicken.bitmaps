@@ -11,7 +11,7 @@
  */
 
 
-#if X11  
+#if defined(X11) || defined(QT_BACKEND)  
 #include "gen_xpm/chicken/chicken_0.xpm"
 #include "gen_xpm/chicken/chicken_0b.xpm"
 #include "gen_xpm/chicken/chicken_0c.xpm"
@@ -64,7 +64,7 @@ const CreatureContext Chicken::creatureContext =
   SoundNames::SEAL_DEATH,  // Need a better death sound.
 
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "chocolate4",False,
     "white",True,
 #endif
@@ -216,7 +216,7 @@ const FlyingContext Chicken::flyingContext =
 
 const FighterContext Chicken::fighterContext = 
 { /** FighterContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   "chocolate4", /* foreground */
   "white", /* background */
 #endif

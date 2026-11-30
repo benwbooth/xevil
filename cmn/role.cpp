@@ -31,7 +31,7 @@
 
 #include <cstdlib>
 #include <iostream>
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <strstream>
 #include <time.h>
 #endif
@@ -127,7 +127,7 @@ void Role::yield_time(CMN_TIME startTime,int quanta) {
 #if WIN32
 	  SleepEx(msec,FALSE);
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     if (CMN_SELECT(0,NULL,NULL,NULL,&waitTime) < 0) {
       error("Error with select.");
       // Could force some sort of exit() here.
@@ -196,7 +196,7 @@ void Role::send_chat_request(LocatorP,const char*,const char*) {
 
 // Return time since startTime in milliseconds.
 static int time_since(CMN_TIME startTime) {
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   struct timeval now;
   if (gettimeofday(&now,NULL) != 0) {
     cerr << "Error with gettimeofday()" << endl;
@@ -258,7 +258,7 @@ void Role::_error(const char *msg) {
   // In debugger.
   TRACE(msg);
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   // Use standard out for both errors and messages on UNIX.
   cout << msg << endl;
 #endif
@@ -682,10 +682,13 @@ void Client::connect_server() {
     tcpOut = new NetOutStream(tcpSock,True);
     assert(tcpOut);
     // Client tells server if it should send sounds or not.
-#if WIN32
+#if WIN32 || defined(XEVIL_SDL_AUDIO)
     Boolean wantSounds = True;
 #endif
-#if X11
+#if defined(X11) && !defined(XEVIL_SDL_AUDIO)
+    Boolean wantSounds = False;
+#endif
+#if defined(QT_BACKEND) && !defined(XEVIL_SDL_AUDIO)
     Boolean wantSounds = False;
 #endif
 
@@ -1815,7 +1818,7 @@ void Server::run() {
   //
   // Server object must still be usable even if we return from an error.
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
   signal(SIGPIPE,SIG_IGN);
 #endif
 

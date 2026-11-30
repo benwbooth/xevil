@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/dragon/dragon_0.xpm"
 #include "gen_xpm/dragon/dragon_25.xpm"
 #include "gen_xpm/dragon/dragon_26.xpm"
@@ -78,7 +78,7 @@ const CreatureContext Dragon::creatureContext =
     RGB(255,128,0)/*"orangered"*/,TRUE,
 #endif
 
-#if X11  
+#if defined(X11) || defined(QT_BACKEND)  
     "red4",False,
     "orangered",True,
 #endif    

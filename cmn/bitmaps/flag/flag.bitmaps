@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/flag/flag_4.xpm"
 #endif
 
@@ -48,7 +48,7 @@ const TouchableContext Flag::context =
 { /** TouchableContext **/
   { /** FallingContext **/
     { /** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
      "black",False,
      "red",False,
 #endif

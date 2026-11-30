@@ -30,7 +30,7 @@
 // Just used to get all the network headers.
 // Should only be included by .cpp files.
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
@@ -51,7 +51,7 @@ typedef int CMN_NET_LENGTH;
 #endif
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #ifdef SELECT_NEEDS_PROTOTYPES
 extern "C" {
 int select(int,
@@ -105,7 +105,7 @@ struct sockaddr_in {
 
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #define CLOSE_SOCKET(sck) close(sck)
 #endif
 #if WIN32

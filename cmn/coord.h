@@ -51,7 +51,7 @@
 
 // Used for defining the name of bitmap files/resource ids in the .bitmaps 
 // files.
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #define CMN_ID(_unix___,_win32___) ((char*)_unix___)
 #endif
 #if WIN32

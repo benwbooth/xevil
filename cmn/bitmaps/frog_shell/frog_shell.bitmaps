@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/frog_shell/frog_shell_4.xpm"
 #include "gen_xpm/frog_shell/frog_shell_4b.xpm"
 #endif
@@ -50,7 +50,7 @@ const ShotContext FrogShell::context =
   0, 
   True,//REPEATING
   {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "green4",False,
 #endif

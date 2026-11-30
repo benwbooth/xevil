@@ -20,7 +20,7 @@
  */
 
 
-#if X11  
+#if defined(X11) || defined(QT_BACKEND)  
 #include "gen_xpm/enforcer/enforcer_0.xpm"
 #include "gen_xpm/enforcer/enforcer_0b.xpm"
 #include "gen_xpm/enforcer/enforcer_0c.xpm"
@@ -70,7 +70,7 @@ const CreatureContext Enforcer::creatureContext =
 	RGB(0,0,0)/*"black"*/,FALSE,
 	RGB(255,0,0)/*"red"*/,TRUE, 
 #endif
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
     "black",False,
     "red",True, 
 #endif

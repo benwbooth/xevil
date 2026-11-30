@@ -20,7 +20,7 @@
  */
 
 
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
 #include "gen_xpm/rock/rock_4.xpm"
 #endif
 
@@ -51,7 +51,7 @@ const LiftableContext Rock::context =
 
     {/** FallingContext **/
       {/** MovingContext **/
-#if X11
+#if defined(X11) || defined(QT_BACKEND)
         "black",False,
         "gray70",True,
 #endif      
