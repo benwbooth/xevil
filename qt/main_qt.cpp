@@ -3,6 +3,8 @@
 // (yield paces standalone and pumps Client/Server sockets, as on X11).
 
 #include <QApplication>
+#include <QPalette>
+#include <QStyleFactory>
 #include <QTimer>
 
 #include <sys/time.h>
@@ -46,6 +48,31 @@ int main(int argc, char **argv) {
   QApplication::setOrganizationName("xevil");
   QApplication::setDesktopFileName("xevil-qt");
   QApplication::setWindowIcon(QIcon::fromTheme("xevil"));
+
+  // Dark mode everywhere (menus, dialogs, buttons): Fusion style with
+  // a dark palette, independent of the desktop theme.
+  QApplication::setStyle(QStyleFactory::create("Fusion"));
+  QPalette dark;
+  dark.setColor(QPalette::Window, QColor(53, 53, 53));
+  dark.setColor(QPalette::WindowText, Qt::white);
+  dark.setColor(QPalette::Base, QColor(25, 25, 25));
+  dark.setColor(QPalette::AlternateBase, QColor(53, 53, 53));
+  dark.setColor(QPalette::ToolTipBase, QColor(25, 25, 25));
+  dark.setColor(QPalette::ToolTipText, Qt::white);
+  dark.setColor(QPalette::Text, Qt::white);
+  dark.setColor(QPalette::Button, QColor(53, 53, 53));
+  dark.setColor(QPalette::ButtonText, Qt::white);
+  dark.setColor(QPalette::BrightText, Qt::red);
+  dark.setColor(QPalette::Link, QColor(42, 130, 218));
+  dark.setColor(QPalette::Highlight, QColor(42, 130, 218));
+  dark.setColor(QPalette::HighlightedText, Qt::black);
+  dark.setColor(QPalette::Disabled, QPalette::WindowText, QColor(127, 127, 127));
+  dark.setColor(QPalette::Disabled, QPalette::Text, QColor(127, 127, 127));
+  dark.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(127, 127, 127));
+  dark.setColor(QPalette::Disabled, QPalette::Highlight, QColor(80, 80, 80));
+  dark.setColor(QPalette::Disabled, QPalette::HighlightedText,
+                QColor(127, 127, 127));
+  QApplication::setPalette(dark);
 
   Utils::seed_random();
 
